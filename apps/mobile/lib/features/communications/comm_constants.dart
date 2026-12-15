@@ -91,10 +91,12 @@ const kCommQuietNote =
     'SMS and WhatsApp are not sent between 9 pm and 8 am (the member\'s '
     'branch time). They wait and go out at 8 am.';
 
-/// The API's own caveat for WhatsApp free-text (docs: "Known limitations").
+/// The API's own WhatsApp caveat (mirrors the campaign `notices[]` line):
+/// WhatsApp goes out only as a platform-mapped, Meta-approved template.
 const kCommWhatsAppNote =
-    'WhatsApp only delivers free-text messages to members who wrote to your '
-    'number in the last 24 hours. Others are reported as failed.';
+    'WhatsApp is sent through an approved template carrying your gym name '
+    'and message. If the platform has not set one up yet, WhatsApp copies '
+    'are skipped and listed per recipient.';
 
 /// Preset texts for the template chips. The text is plain campaign
 /// placeholders — `templateKey` is only a label.

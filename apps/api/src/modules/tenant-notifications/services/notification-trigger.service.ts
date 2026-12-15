@@ -8,6 +8,7 @@ import { enqueueEmail } from '../../../infrastructure/queue/email.queue';
 import { enqueueSms } from '../../../infrastructure/queue/sms.queue';
 import { enqueueWhatsApp } from '../../../infrastructure/queue/whatsapp.queue';
 import { toE164 } from '../../../infrastructure/sms/phone.util';
+import { NO_WHATSAPP_TEMPLATE_MESSAGE, prepareWhatsAppTemplate } from '../../communications/services/channel-sender.service';
 import { decryptMemberField } from '../../members/utils/member-pii.util';
 import { renderTemplate } from '../constants/default-templates';
 import { recordNotificationDelivery } from '../repositories/notification-delivery-log.repository';
@@ -92,11 +93,17 @@ async function fireTemplated(
   if (template.channels.includes('WHATSAPP') && opts.recipientMemberId) {
     const phone = await resolveMemberPhone(tenantId, opts.recipientMemberId);
     if (phone) {
-      const gate = await checkAndConsumeChannelQuota(tenantId, 'WHATSAPP');
-      if (gate.allowed) {
-        await enqueueWhatsApp({ tenantId, to: toE164(phone), body: `${title}\n${body}` });
+      // Meta only delivers business-initiated WhatsApp as an approved template: look up the super admin's mapping for this
+      // event first — unmapped = skipped with a recorded reason (and no quota consumed), never sent as free text.
+      const gymName = vars.tenantName ?? (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }))?.name ?? '';
+      const waTemplate = await prepareWhatsAppTemplate({ eventKey: type, vars: { ...vars, gymName, title, message: body } });
+      const gate = waTemplate ? await checkAndConsumeChannelQuota(tenantId, 'WHATSAPP') : null;
+      if (!waTemplate) {
+        await recordNotificationDelivery({ tenantId, channel: 'WHATSAPP', recipient: toE164(phone), content: `${title}\n${body}`, status: 'SKIPPED_DISABLED', errorMessage: NO_WHATSAPP_TEMPLATE_MESSAGE });
+      } else if (gate!.allowed) {
+        await enqueueWhatsApp({ tenantId, to: toE164(phone), body: `${title}\n${body}`, template: waTemplate });
       } else {
-        await recordSkipped(tenantId, 'WHATSAPP', toE164(phone), null, `${title}\n${body}`, gate.reason!);
+        await recordSkipped(tenantId, 'WHATSAPP', toE164(phone), null, `${title}\n${body}`, gate!.reason!);
       }
     }
   }

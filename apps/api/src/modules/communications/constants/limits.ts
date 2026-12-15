@@ -41,7 +41,6 @@ export const QUIET_START_HOUR = 21;
 export const QUIET_END_HOUR = 8;
 export const QUIET_HOLD_CHANNELS: readonly TenantNotificationChannel[] = ['SMS', 'WHATSAPP'];
 
+/** WhatsApp goes out only as a Meta-approved template the platform has mapped for campaigns (gym name + your message). */
 export const WHATSAPP_NOTICE =
-  'WhatsApp only delivers free-text messages to members who wrote to your number in the last 24 hours; outside that window an approved message template is required (not set up yet), so those messages are reported as failed.';
-export const WHATSAPP_ERROR_HINT =
-  ' (WhatsApp delivers free-text only inside the 24-hour window after the member last messaged you; otherwise an approved template is required.)';
+  'WhatsApp messages are sent through a WhatsApp-approved template that carries your gym name and message. If the platform has not set one up for campaigns yet, the WhatsApp copies are skipped and listed per recipient.';

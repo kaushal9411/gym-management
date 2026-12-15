@@ -18,8 +18,7 @@ export interface PlatformNotificationCredentialView {
   kaleyraApiKeyMasked: string | null;
   kaleyraApiDomain: string | null;
   kaleyraSmsSenderId: string | null;
-  kaleyraWhatsappNumber: string | null;
-  /** Whether Kaleyra is actually usable right now — this row's fields, or the `.env` fallback, combined. */
+  /** Whether Kaleyra (SMS) is actually usable right now — this row's fields, or the `.env` fallback, combined. */
   kaleyraConfigured: boolean;
 }
 
@@ -35,7 +34,6 @@ export interface UpdatePlatformNotificationCredentialInput {
   kaleyraApiKey?: string;
   kaleyraApiDomain?: string;
   kaleyraSmsSenderId?: string;
-  kaleyraWhatsappNumber?: string;
 }
 
 export interface ResolvedSmtpConfig {
@@ -53,7 +51,6 @@ export interface ResolvedMessagingConfig {
   apiKey: string;
   apiDomain: string;
   smsSenderId?: string;
-  whatsappNumber?: string;
 }
 
 /** `''` clears a string field back to "use the `.env` fallback" (`null`); `undefined` (not present in the request) leaves it untouched. */
@@ -67,7 +64,9 @@ function stringField(value: string | undefined): string | null | undefined {
  * upsert against since there's no natural one for a true singleton). Secrets
  * follow `TenantAiSettings`'s exact encrypt-on-write/decrypt-only-at-send
  * shape (`core/security/encryption.util.ts`), just platform-wide instead of
- * per-tenant. `resolveSmtpConfig`/`resolveMessagingConfig` are the only
+ * per-tenant. WhatsApp (Meta Cloud API) lives on the same row but has its own
+ * service (`admin-whatsapp.service.ts` + `whatsapp-config.service.ts`).
+ * `resolveSmtpConfig`/`resolveMessagingConfig` (Kaleyra SMS) are the only
  * methods that ever decrypt anything, and only when a real send is about to
  * happen (`mailer.ts`/`infrastructure/sms/kaleyra.client.ts`) — never cached
  * past that one call, so an admin's credential update takes effect on the
@@ -94,7 +93,6 @@ export class PlatformNotificationCredentialService {
       kaleyraApiKeyMasked: row?.kaleyraApiKeyEncrypted ? this.safeMask(row.kaleyraApiKeyEncrypted) : null,
       kaleyraApiDomain: row?.kaleyraApiDomain ?? null,
       kaleyraSmsSenderId: row?.kaleyraSmsSenderId ?? null,
-      kaleyraWhatsappNumber: row?.kaleyraWhatsappNumber ?? null,
       kaleyraConfigured: Boolean(
         (row?.kaleyraSid ?? env.kaleyra.sid) &&
           (row?.kaleyraApiKeyEncrypted ? true : env.kaleyra.apiKey) &&
@@ -115,7 +113,6 @@ export class PlatformNotificationCredentialService {
       kaleyraSid: stringField(input.kaleyraSid),
       kaleyraApiDomain: stringField(input.kaleyraApiDomain),
       kaleyraSmsSenderId: stringField(input.kaleyraSmsSenderId),
-      kaleyraWhatsappNumber: stringField(input.kaleyraWhatsappNumber),
       updatedBy: adminUserId,
     };
     if (input.smtpPassword !== undefined) {
@@ -175,7 +172,6 @@ export class PlatformNotificationCredentialService {
       apiKey,
       apiDomain,
       smsSenderId: row?.kaleyraSmsSenderId ?? env.kaleyra.smsSenderId,
-      whatsappNumber: row?.kaleyraWhatsappNumber ?? env.kaleyra.whatsappNumber,
     };
   }
 }

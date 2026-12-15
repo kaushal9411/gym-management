@@ -4,18 +4,31 @@ import { logger } from '../../core/logging/logger';
 import { finalizeCampaignRecipient } from '../../modules/communications/services/recipient-finalizer.service';
 import { humanizeDeliveryError } from '../../modules/communications/utils/delivery-error.util';
 import { recordNotificationDelivery } from '../../modules/tenant-notifications/repositories/notification-delivery-log.repository';
-import { kaleyraClient } from '../sms/kaleyra.client';
+import { metaWhatsAppClient, type WhatsAppSendResult } from '../whatsapp/meta-whatsapp.client';
 
 import { createQueueConnection } from './connection';
 import type { WhatsAppJobData } from './whatsapp.queue';
 
 let worker: Worker<WhatsAppJobData> | null = null;
 
+const NO_TEMPLATE_REASON = 'No WhatsApp template configured for this message.';
+
 export function startWhatsAppWorker(): Worker<WhatsAppJobData> {
   worker = new Worker<WhatsAppJobData>(
     'notifications-whatsapp',
     async (job: Job<WhatsAppJobData>) => {
-      const result = await kaleyraClient.sendWhatsApp({ to: job.data.to, body: job.data.body });
+      // Only approved templates are ever sent (business-initiated). A job without one (e.g. queued before the Meta switch) fails cleanly.
+      const { template } = job.data;
+      const result: WhatsAppSendResult = template
+        ? await metaWhatsAppClient.sendTemplate({
+            to: job.data.to,
+            templateName: template.name,
+            languageCode: template.languageCode,
+            bodyParams: template.bodyParams,
+            headerParams: template.headerParams,
+            callbackData: job.data.tenantId,
+          })
+        : { error: NO_TEMPLATE_REASON };
       const logId = await recordNotificationDelivery({
         tenantId: job.data.tenantId,
         channel: 'WHATSAPP',

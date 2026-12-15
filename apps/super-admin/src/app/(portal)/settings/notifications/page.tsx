@@ -13,6 +13,9 @@ import { Chip, Panel } from '@/features/dashboard/components/ui';
 import { BackLink, Banner } from '@/features/payments/components/pay-kit';
 import { FIELD, Field, KpiGrid, SaveBar } from '@/features/shell/components/page-kit';
 import { ErrorNote } from '@/features/tenants/components/detail/tabs/_shared/kit';
+import { WhatsAppCard } from '@/features/notification-settings/components/whatsapp-card';
+import { WhatsAppTemplatesPanel } from '@/features/notification-settings/components/whatsapp-templates-panel';
+import { WhatsAppUsagePanel } from '@/features/notification-settings/components/whatsapp-usage-panel';
 
 const API_DOMAINS = [
   { value: '', label: 'Select a region…' },
@@ -31,7 +34,6 @@ interface NotificationSettingsForm {
   kaleyraSid: string;
   kaleyraApiDomain: string;
   kaleyraSmsSenderId: string;
-  kaleyraWhatsappNumber: string;
 }
 
 export default function NotificationProvidersSettingsPage() {
@@ -57,7 +59,6 @@ export default function NotificationProvidersSettingsPage() {
         kaleyraSid: settings.data.kaleyraSid ?? '',
         kaleyraApiDomain: settings.data.kaleyraApiDomain ?? '',
         kaleyraSmsSenderId: settings.data.kaleyraSmsSenderId ?? '',
-        kaleyraWhatsappNumber: settings.data.kaleyraWhatsappNumber ?? '',
       });
     }
   }, [settings.data, form]);
@@ -74,7 +75,6 @@ export default function NotificationProvidersSettingsPage() {
         kaleyraSid: form.kaleyraSid,
         kaleyraApiDomain: form.kaleyraApiDomain,
         kaleyraSmsSenderId: form.kaleyraSmsSenderId,
-        kaleyraWhatsappNumber: form.kaleyraWhatsappNumber,
         ...(smtpPasswordInput.trim() ? { smtpPassword: smtpPasswordInput.trim() } : clearSmtpPassword ? { smtpPassword: '' } : {}),
         ...(apiKeyInput.trim() ? { kaleyraApiKey: apiKeyInput.trim() } : clearApiKey ? { kaleyraApiKey: '' } : {}),
       });
@@ -93,7 +93,7 @@ export default function NotificationProvidersSettingsPage() {
     form.smtpHost !== (d.smtpHost ?? '') || form.smtpPort !== (d.smtpPort != null ? String(d.smtpPort) : '') ||
     form.smtpUser !== (d.smtpUser ?? '') || form.smtpFromName !== (d.smtpFromName ?? '') || form.smtpFromAddress !== (d.smtpFromAddress ?? '') ||
     form.kaleyraSid !== (d.kaleyraSid ?? '') || form.kaleyraApiDomain !== (d.kaleyraApiDomain ?? '') ||
-    form.kaleyraSmsSenderId !== (d.kaleyraSmsSenderId ?? '') || form.kaleyraWhatsappNumber !== (d.kaleyraWhatsappNumber ?? '') ||
+    form.kaleyraSmsSenderId !== (d.kaleyraSmsSenderId ?? '') ||
     smtpPasswordInput.trim() !== '' || clearSmtpPassword || apiKeyInput.trim() !== '' || clearApiKey
   );
 
@@ -102,7 +102,7 @@ export default function NotificationProvidersSettingsPage() {
       <BackLink href="/settings">Back to Settings</BackLink>
       <Banner>
         <h1 className="text-2xl font-bold tracking-tight">Notification Providers</h1>
-        <p className="mt-0.5 text-[13px] text-teal-100">Real SMTP and messaging credentials used to send every tenant&apos;s Email, SMS and WhatsApp notifications. Each tenant is still gated by its own enable/quota on the Tenant 360 view.</p>
+        <p className="mt-0.5 text-[13px] text-teal-100">Real SMTP, SMS (Kaleyra) and WhatsApp (Meta Cloud API) credentials used to send every tenant&apos;s Email, SMS and WhatsApp notifications. Each tenant is still gated by its own enable/quota on the Tenant 360 view.</p>
       </Banner>
 
       {settings.isError ? <ErrorNote what="notification provider settings" message={settings.error?.message} onRetry={() => void settings.refetch()} /> : null}
@@ -110,8 +110,8 @@ export default function NotificationProvidersSettingsPage() {
       <KpiGrid>
         <KpiCard index={0} label="SMTP" value={1} format={() => (d?.smtpHost ? 'Configured' : 'Using .env default')} fallbackCaption={d?.smtpHost ?? 'no host saved here'} color="var(--chart-1)" />
         <KpiCard index={1} label="SMTP password" value={1} format={() => (d?.hasSmtpPassword ? 'Stored' : 'Env var')} fallbackCaption={d?.hasSmtpPassword ? `masked ${d.smtpPasswordMasked ?? ''}` : 'no password saved here'} color="var(--chart-2)" />
-        <KpiCard index={2} label="Messaging" value={1} format={() => (d?.kaleyraConfigured ? 'Configured' : 'Not configured')} fallbackCaption={d?.kaleyraSid ?? 'no SID saved here'} color="var(--chart-6)" />
-        <KpiCard index={3} label="Messaging API key" value={1} format={() => (d?.hasKaleyraApiKey ? 'Stored' : 'Env var')} fallbackCaption={d?.hasKaleyraApiKey ? `masked ${d.kaleyraApiKeyMasked ?? ''}` : 'no key saved here'} color="var(--chart-4)" />
+        <KpiCard index={2} label="SMS (Kaleyra)" value={1} format={() => (d?.kaleyraConfigured ? 'Configured' : 'Not configured')} fallbackCaption={d?.kaleyraSid ?? 'no SID saved here'} color="var(--chart-6)" />
+        <KpiCard index={3} label="SMS API key" value={1} format={() => (d?.hasKaleyraApiKey ? 'Stored' : 'Env var')} fallbackCaption={d?.hasKaleyraApiKey ? `masked ${d.kaleyraApiKeyMasked ?? ''}` : 'no key saved here'} color="var(--chart-4)" />
       </KpiGrid>
 
       {settings.isPending || !form ? (
@@ -163,7 +163,7 @@ export default function NotificationProvidersSettingsPage() {
             </div>
           </Panel>
 
-          <Panel title="Messaging (SMS & WhatsApp)" hint="WhatsApp reuses this same account" index={1}>
+          <Panel title="SMS (Kaleyra)" hint="SMS only — WhatsApp uses Meta below" index={1}>
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Account SID" htmlFor="kaleyraSid">
@@ -196,19 +196,19 @@ export default function NotificationProvidersSettingsPage() {
                   {clearApiKey ? 'Cancel clearing key' : 'Clear stored key'}
                 </button>
               ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="SMS sender id" htmlFor="kaleyraSmsSenderId">
-                  <input id="kaleyraSmsSenderId" className={FIELD} placeholder="FITCLD" value={form.kaleyraSmsSenderId} disabled={!canManage} onChange={(e) => setForm({ ...form, kaleyraSmsSenderId: e.target.value })} />
-                </Field>
-                <Field label="WhatsApp number" htmlFor="kaleyraWhatsappNumber">
-                  <input id="kaleyraWhatsappNumber" className={FIELD} placeholder="+15551234567" value={form.kaleyraWhatsappNumber} disabled={!canManage} onChange={(e) => setForm({ ...form, kaleyraWhatsappNumber: e.target.value })} />
-                </Field>
-              </div>
-              <p className="text-xs text-muted-foreground">WhatsApp only accepts a free-form message when the recipient has messaged your WhatsApp number within the last 24 hours — otherwise an approved message template is required.</p>
+              <Field label="SMS sender id" htmlFor="kaleyraSmsSenderId">
+                <input id="kaleyraSmsSenderId" className={FIELD} placeholder="FITCLD" value={form.kaleyraSmsSenderId} disabled={!canManage} onChange={(e) => setForm({ ...form, kaleyraSmsSenderId: e.target.value })} />
+              </Field>
             </div>
           </Panel>
         </div>
       )}
+
+      <div className="space-y-4">
+        <WhatsAppCard canManage={canManage} />
+        <WhatsAppTemplatesPanel canManage={canManage} />
+        <WhatsAppUsagePanel />
+      </div>
 
       {canManage && form ? (
         <SaveBar dirty={dirty} message={dirty ? 'Unsaved changes' : 'All changes saved'}>

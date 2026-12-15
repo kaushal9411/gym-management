@@ -12,5 +12,4 @@ export const updatePlatformNotificationCredentialSchema = z.object({
   kaleyraApiKey: z.string().max(500).optional(),
   kaleyraApiDomain: z.string().trim().max(60).optional(),
   kaleyraSmsSenderId: z.string().trim().max(30).optional(),
-  kaleyraWhatsappNumber: z.string().trim().max(30).optional(),
 });

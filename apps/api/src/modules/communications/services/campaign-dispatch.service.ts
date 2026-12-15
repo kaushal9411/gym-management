@@ -2,6 +2,7 @@ import { logger } from '../../../core/logging/logger';
 import { getTenantScopedClient } from '../../../infrastructure/database/tenant-scoped-client';
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
 import { enqueueCampaignBatch } from '../../../infrastructure/queue/communications.queue';
+import { CAMPAIGN_WHATSAPP_EVENT } from '../../admin-notification-settings/constants/whatsapp-events';
 import { isModuleEnabled } from '../../tenants/utils/module-enabled.util';
 import { BATCH_SIZE, MAX_RECIPIENTS, QUIET_HOLD_CHANNELS } from '../constants/limits';
 import { AudienceRepository } from '../repositories/audience.repository';
@@ -145,6 +146,7 @@ export async function runCampaignBatch(tenantId: string, campaignId: string): Pr
         campaignRecipientId: row.id,
         inboxViaPush,
         branding,
+        whatsappEvent: { eventKey: CAMPAIGN_WHATSAPP_EVENT, vars },
       });
       if (result.outcome === 'SENT') {
         // eslint-disable-next-line no-await-in-loop

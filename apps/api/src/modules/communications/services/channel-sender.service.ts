@@ -8,6 +8,9 @@ import { enqueueEmail } from '../../../infrastructure/queue/email.queue';
 import { enqueuePush } from '../../../infrastructure/queue/push.queue';
 import { enqueueSms } from '../../../infrastructure/queue/sms.queue';
 import { enqueueWhatsApp } from '../../../infrastructure/queue/whatsapp.queue';
+import { CAMPAIGN_WHATSAPP_EVENT } from '../../admin-notification-settings/constants/whatsapp-events';
+import { findWhatsAppTemplate } from '../../admin-notification-settings/services/whatsapp-config.service';
+import { buildWhatsAppTemplate, type ResolvedWhatsAppTemplate } from '../../admin-notification-settings/utils/whatsapp-template.util';
 import { MemberNotificationRepository } from '../../tenant-notifications/repositories/member-notification.repository';
 import { recordNotificationDelivery } from '../../tenant-notifications/repositories/notification-delivery-log.repository';
 import { checkAndConsumeChannelQuota, type ChannelGateReason, type GatedChannel } from '../../tenant-notifications/services/channel-gate.service';
@@ -41,6 +44,22 @@ export interface MemberSend {
   richEmail?: (branding: EmailBranding) => { subject: string; html: string };
   /** Extra push `data` entries (string values only). */
   pushData?: Record<string, string>;
+  /** WhatsApp template lookup: which app event this is (default `CAMPAIGN`) and the values its mapped variables read. */
+  whatsappEvent?: WhatsAppEventContext;
+}
+
+export interface WhatsAppEventContext {
+  eventKey: string;
+  vars: Record<string, string>;
+}
+
+/** Recorded on the Message Log / campaign row when an event has no Meta template mapped — WhatsApp is never sent as business-initiated free text. */
+export const NO_WHATSAPP_TEMPLATE_MESSAGE = 'No WhatsApp template configured for this message type - the platform has to map an approved Meta template first.';
+
+/** The approved Meta template for an event with its variables filled in, or null when the super admin has not mapped one. */
+export async function prepareWhatsAppTemplate(ctx: WhatsAppEventContext): Promise<ResolvedWhatsAppTemplate | null> {
+  const mapping = await findWhatsAppTemplate(ctx.eventKey);
+  return mapping ? buildWhatsAppTemplate(mapping, ctx.vars) : null;
 }
 
 export function gateDenialMessage(channel: TenantNotificationChannel, reason: ChannelGateReason): string {
@@ -62,7 +81,25 @@ export async function gateAndEnqueue(args: {
   /** Plain text for SMS/WhatsApp, HTML for email. */
   content: string;
   campaignRecipientId?: string;
+  /** WHATSAPP only — the event the template mapping is looked up for (default: `CAMPAIGN` with no extra vars). */
+  whatsapp?: WhatsAppEventContext;
 }): Promise<SendResult> {
+  // WhatsApp: resolve the approved template BEFORE the gate, so an unmapped event neither consumes quota nor is sent as free text.
+  let template: ResolvedWhatsAppTemplate | null = null;
+  if (args.channel === 'WHATSAPP') {
+    template = await prepareWhatsAppTemplate(args.whatsapp ?? { eventKey: CAMPAIGN_WHATSAPP_EVENT, vars: {} });
+    if (!template) {
+      const deliveryLogId = await recordNotificationDelivery({
+        tenantId: args.tenantId,
+        channel: 'WHATSAPP',
+        recipient: args.to,
+        content: args.content,
+        status: 'SKIPPED_DISABLED',
+        errorMessage: NO_WHATSAPP_TEMPLATE_MESSAGE,
+      });
+      return { outcome: 'SKIPPED', status: 'SKIPPED_DISABLED', error: NO_WHATSAPP_TEMPLATE_MESSAGE, deliveryLogId };
+    }
+  }
   const gate = await checkAndConsumeChannelQuota(args.tenantId, args.channel);
   if (!gate.allowed) {
     const reason = gate.reason!;
@@ -87,7 +124,7 @@ export async function gateAndEnqueue(args: {
   } else if (args.channel === 'SMS') {
     await enqueueSms({ tenantId: args.tenantId, to: args.to, body: args.content, campaignRecipientId: args.campaignRecipientId });
   } else {
-    await enqueueWhatsApp({ tenantId: args.tenantId, to: args.to, body: args.content, campaignRecipientId: args.campaignRecipientId });
+    await enqueueWhatsApp({ tenantId: args.tenantId, to: args.to, body: args.content, template: template!, campaignRecipientId: args.campaignRecipientId });
   }
   return { outcome: 'HANDED_OVER' };
 }
@@ -129,11 +166,19 @@ export async function sendToMember(send: MemberSend): Promise<SendResult> {
   if (!phone) {
     return { outcome: 'SKIPPED', status: 'SKIPPED_NO_CONTACT', error: member.phone ? 'The phone number on file is not valid.' : 'No phone number on file.' };
   }
+  const title = singleLine(send.title);
   return gateAndEnqueue({
     tenantId,
     channel: channel as GatedChannel,
     to: phone,
-    content: `${singleLine(send.title)}\n${send.body}`,
+    content: `${title}\n${send.body}`,
     campaignRecipientId: send.campaignRecipientId,
+    whatsapp:
+      channel === 'WHATSAPP'
+        ? {
+            eventKey: send.whatsappEvent?.eventKey ?? CAMPAIGN_WHATSAPP_EVENT,
+            vars: { ...(send.whatsappEvent?.vars ?? {}), title, message: send.body },
+          }
+        : undefined,
   });
 }

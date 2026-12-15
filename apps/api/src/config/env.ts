@@ -9,6 +9,9 @@ import { z } from 'zod';
  * boot. Fail fast with a clear message rather than crashing deep inside a
  * request handler later.
  */
+/** Blank env values (`KEY=` in .env) count as unset. */
+const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -48,13 +51,24 @@ const envSchema = z.object({
   /** Where website contact-form messages are emailed. Unset = the built-in sales / billing inboxes. An empty value counts as unset. */
   CONTACT_NOTIFY_EMAIL: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().email().optional()),
 
-  /** Platform-wide Kaleyra credentials — env vars are only the bootstrap fallback; a super-admin normally sets these via the Notification Providers settings page instead (`PlatformNotificationCredential`, encrypted at rest). Unlike SMTP, there's no built-in default here — Kaleyra has never been configured any other way. */
+  /** Platform-wide Kaleyra credentials (SMS only — WhatsApp goes through Meta, below) — env vars are only the bootstrap fallback; a super-admin normally sets these via the Notification Providers settings page instead (`PlatformNotificationCredential`, encrypted at rest). Unlike SMTP, there's no built-in default here — Kaleyra has never been configured any other way. */
   KALEYRA_SID: z.string().optional(),
   KALEYRA_API_KEY: z.string().optional(),
   /** Kaleyra has no single global endpoint — a region host like "api.in.kaleyra.io". */
   KALEYRA_API_DOMAIN: z.string().optional(),
   KALEYRA_SMS_SENDER_ID: z.string().optional(),
-  KALEYRA_WHATSAPP_NUMBER: z.string().optional(),
+
+  /** Meta WhatsApp Cloud API — bootstrap fallback only; the super admin's Notification Providers page (`PlatformNotificationCredential.metaWa*`, secrets encrypted) wins field by field. */
+  META_WA_PHONE_NUMBER_ID: z.preprocess(blank, z.string().optional()),
+  /** WhatsApp Business Account id (informational). */
+  META_WA_WABA_ID: z.preprocess(blank, z.string().optional()),
+  META_WA_ACCESS_TOKEN: z.preprocess(blank, z.string().optional()),
+  /** Meta App Secret — verifies the `X-Hub-Signature-256` header on `POST /webhook/whatsapp`. */
+  META_WA_APP_SECRET: z.preprocess(blank, z.string().optional()),
+  /** Token Meta echoes on the webhook verification GET (`hub.verify_token`). */
+  META_WA_VERIFY_TOKEN: z.preprocess(blank, z.string().optional()),
+  /** Graph API version, e.g. "v23.0". */
+  META_WA_GRAPH_VERSION: z.preprocess(blank, z.string().optional()),
 
   PUSHER_APP_ID: z.string().optional(),
   PUSHER_KEY: z.string().optional(),
@@ -207,10 +221,19 @@ export const env = {
     apiKey: raw.KALEYRA_API_KEY,
     apiDomain: raw.KALEYRA_API_DOMAIN,
     smsSenderId: raw.KALEYRA_SMS_SENDER_ID,
-    whatsappNumber: raw.KALEYRA_WHATSAPP_NUMBER,
     get isConfigured() {
       return Boolean(raw.KALEYRA_SID && raw.KALEYRA_API_KEY && raw.KALEYRA_API_DOMAIN);
     },
+  },
+
+  /** Env-var fallback for Meta's WhatsApp Cloud API — `resolveWhatsAppConfig()` (admin-notification-settings) prefers the super admin's saved values field by field. */
+  metaWhatsApp: {
+    phoneNumberId: raw.META_WA_PHONE_NUMBER_ID,
+    wabaId: raw.META_WA_WABA_ID,
+    accessToken: raw.META_WA_ACCESS_TOKEN,
+    appSecret: raw.META_WA_APP_SECRET,
+    verifyToken: raw.META_WA_VERIFY_TOKEN,
+    graphVersion: raw.META_WA_GRAPH_VERSION,
   },
 
   /** Real gateway credentials for Member Payments' online-payment flow (Finance module) — distinct from the platform Billing module's sandboxed Stripe/Razorpay/PayPal adapters (Prompt 8), which charge tenants for their own FitCloud subscription and are untouched by this. */

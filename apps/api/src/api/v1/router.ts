@@ -87,6 +87,7 @@ import { tenantNotificationRouter } from '../../modules/tenant-notifications/rou
 import { tenantService } from '../../modules/tenants/service/tenant.service';
 import { userRouter } from '../../modules/users/routes/user.routes';
 import { webhookRouter } from '../../modules/webhook/routes/webhook.routes';
+import { whatsappWebhookRouter } from '../../modules/whatsapp-webhook/routes/whatsapp-webhook.routes';
 import { exerciseRouter } from '../../modules/workouts/routes/exercise.routes';
 import { workoutPlanRouter } from '../../modules/workouts/routes/workout-plan.routes';
 
@@ -131,6 +132,8 @@ v1Router.use('/invoice', invoiceRouter);
 // collision either way, since that pattern only ever matches a single path
 // segment (`/webhook/razorpay`, not `/webhook/razorpay-payment-link`).
 v1Router.use('/webhook/razorpay-payment-link', razorpayWebhookRouter);
+// MUST precede the generic `/webhook/:provider` catch-all — `/webhook/whatsapp` is a single segment it would match.
+v1Router.use('/webhook/whatsapp', whatsappWebhookRouter);
 v1Router.use('/webhook', webhookRouter);
 v1Router.use('/branches', branchRouter);
 v1Router.use('/classes', groupClassRouter);

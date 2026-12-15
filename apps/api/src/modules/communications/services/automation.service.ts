@@ -113,7 +113,7 @@ export class AutomationService {
     if (wanted.length === 0) {
       throw new ValidationError('Nothing to test', { fields: [{ field: 'channels', message: 'Choose a channel other than In-app to test (the member inbox cannot be tested from staff accounts).' }] });
     }
-    return new TestSendService(this.tenantId).send({ title: text.title, body: text.body, channels: wanted }, actor);
+    return new TestSendService(this.tenantId).send({ title: text.title, body: text.body, channels: wanted }, actor, key);
   }
 
   /** True while the gym has the rule's linked Notification template switched off: the rule is hidden here and never sends (same rule the runtime applies), saved row or not. */

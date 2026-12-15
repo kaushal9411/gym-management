@@ -5,6 +5,7 @@ import { getTenantScopedClient } from '../../../infrastructure/database/tenant-s
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
 import { tenantNotificationEmail } from '../../../infrastructure/mail/templates/notification-templates';
 import { enqueuePush } from '../../../infrastructure/queue/push.queue';
+import { CAMPAIGN_WHATSAPP_EVENT } from '../../admin-notification-settings/constants/whatsapp-events';
 import { AuditLogRepository } from '../../authentication/repositories/audit-log.repository';
 import type { IamActor } from '../../authentication/utils/actor.util';
 import { channelLabel } from '../utils/delivery-error.util';
@@ -37,7 +38,8 @@ export function maskPhone(phone: string): string {
 export class TestSendService {
   constructor(private readonly tenantId: string) {}
 
-  async send(input: { title: string; body: string; channels: readonly string[] }, actor: IamActor): Promise<{ results: TestSendResult[] }> {
+  /** `whatsappEventKey`: which super-admin template mapping a WhatsApp test uses (automation tests pass their rule key; free-text tests use `CAMPAIGN`). */
+  async send(input: { title: string; body: string; channels: readonly string[] }, actor: IamActor, whatsappEventKey: string = CAMPAIGN_WHATSAPP_EVENT): Promise<{ results: TestSendResult[] }> {
     const db = getTenantScopedClient(this.tenantId);
     const user = await db.user.findFirst({ where: { id: actor.userId, tenantId: this.tenantId }, select: { email: true, phone: true } });
     if (!user) throw new NotFoundError('Your account was not found.');
@@ -51,7 +53,7 @@ export class TestSendService {
     for (const channel of input.channels as TenantNotificationChannel[]) {
       try {
         // eslint-disable-next-line no-await-in-loop -- at most four channels
-        results.push(await this.sendOne(actor.userId, channel, { title, body, user, branding }, db));
+        results.push(await this.sendOne(actor.userId, channel, { title, body, user, branding, vars, whatsappEventKey }, db));
       } catch (error) {
         results.push({ channel, status: 'FAILED', message: `${channelLabel(channel)} test could not be queued: ${error instanceof Error ? error.message : 'unexpected error'}` });
       }
@@ -73,7 +75,14 @@ export class TestSendService {
   private async sendOne(
     userId: string,
     channel: TenantNotificationChannel,
-    msg: { title: string; body: string; user: { email: string; phone: string | null }; branding: Awaited<ReturnType<typeof loadEmailBranding>> },
+    msg: {
+      title: string;
+      body: string;
+      user: { email: string; phone: string | null };
+      branding: Awaited<ReturnType<typeof loadEmailBranding>>;
+      vars: Record<string, string>;
+      whatsappEventKey: string;
+    },
     db: ReturnType<typeof getTenantScopedClient>,
   ): Promise<TestSendResult> {
     const label = channelLabel(channel);
@@ -90,7 +99,13 @@ export class TestSendService {
     }
     const phone = normalisePhone(msg.user.phone);
     if (!phone) return { channel, status: 'SKIPPED', message: `Your profile has no valid phone number, so the ${label} test was not sent.` };
-    const r = await gateAndEnqueue({ tenantId: this.tenantId, channel: channel as 'SMS' | 'WHATSAPP', to: phone, content: `${TEST_PREFIX}${msg.title}\n${msg.body}` });
+    const r = await gateAndEnqueue({
+      tenantId: this.tenantId,
+      channel: channel as 'SMS' | 'WHATSAPP',
+      to: phone,
+      content: `${TEST_PREFIX}${msg.title}\n${msg.body}`,
+      whatsapp: { eventKey: msg.whatsappEventKey, vars: { ...msg.vars, title: `${TEST_PREFIX}${msg.title}`, message: msg.body } },
+    });
     return this.toResult(channel, r, maskPhone(phone));
   }
 

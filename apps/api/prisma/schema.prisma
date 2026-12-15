@@ -3395,22 +3395,34 @@ model SystemSetting {
 /// only a masked preview (`maskSecret`). Absence of this row (or of any one
 /// field on it) falls back to `apps/api/.env`'s `SMTP_*`/`KALEYRA_*` vars.
 model PlatformNotificationCredential {
-  id                     String   @id @default(uuid()) @db.Uuid
-  smtpHost               String?  @map("smtp_host")
-  smtpPort               Int?     @map("smtp_port")
-  smtpUser               String?  @map("smtp_user")
-  smtpPasswordEncrypted  String?  @map("smtp_password_encrypted")
-  smtpFromName           String?  @map("smtp_from_name")
-  smtpFromAddress        String?  @map("smtp_from_address")
+  id                         String   @id @default(uuid()) @db.Uuid
+  smtpHost                   String?  @map("smtp_host")
+  smtpPort                   Int?     @map("smtp_port")
+  smtpUser                   String?  @map("smtp_user")
+  smtpPasswordEncrypted      String?  @map("smtp_password_encrypted")
+  smtpFromName               String?  @map("smtp_from_name")
+  smtpFromAddress            String?  @map("smtp_from_address")
   /// Kaleyra account SID (same for every API key on the account).
-  kaleyraSid             String?  @map("kaleyra_sid")
-  kaleyraApiKeyEncrypted String?  @map("kaleyra_api_key_encrypted")
+  kaleyraSid                 String?  @map("kaleyra_sid")
+  kaleyraApiKeyEncrypted     String?  @map("kaleyra_api_key_encrypted")
   /// Region host, e.g. "api.in.kaleyra.io" — Kaleyra has no single global endpoint.
-  kaleyraApiDomain       String?  @map("kaleyra_api_domain")
-  kaleyraSmsSenderId     String?  @map("kaleyra_sms_sender_id")
-  kaleyraWhatsappNumber  String?  @map("kaleyra_whatsapp_number")
-  updatedAt              DateTime @updatedAt @map("updated_at")
-  updatedBy              String?  @map("updated_by") @db.Uuid
+  kaleyraApiDomain           String?  @map("kaleyra_api_domain")
+  kaleyraSmsSenderId         String?  @map("kaleyra_sms_sender_id")
+  /// WhatsApp goes through Meta's WhatsApp Cloud API (Kaleyra is SMS-only). `false` = WhatsApp sending is off platform-wide.
+  metaWaEnabled              Boolean  @default(true) @map("meta_wa_enabled")
+  metaWaPhoneNumberId        String?  @map("meta_wa_phone_number_id")
+  /// WhatsApp Business Account id — informational/diagnostics, not needed to send.
+  metaWaWabaId               String?  @map("meta_wa_waba_id")
+  metaWaAccessTokenEncrypted String?  @map("meta_wa_access_token_encrypted")
+  /// Meta App Secret — verifies `X-Hub-Signature-256` on the status webhook.
+  metaWaAppSecretEncrypted   String?  @map("meta_wa_app_secret_encrypted")
+  /// Shared token Meta echoes back on the webhook verification GET — shown to the admin, generated server-side.
+  metaWaVerifyToken          String?  @map("meta_wa_verify_token")
+  metaWaGraphVersion         String?  @map("meta_wa_graph_version")
+  /// Event key -> approved Meta template mapping: `[{ eventKey, templateName, languageCode, bodyParams[], headerParams[] }]`.
+  metaWaTemplates            Json     @default("[]") @map("meta_wa_templates")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+  updatedBy                  String?  @map("updated_by") @db.Uuid
 
   @@map("platform_notification_credentials")
 }
@@ -3999,23 +4011,27 @@ enum NotificationDeliveryStatus {
 /// (or, for a skip, by `channel-gate.service.ts` itself) once the outcome
 /// is known for certain.
 model NotificationDeliveryLog {
-  id           String                     @id @default(uuid()) @db.Uuid
-  tenantId     String                     @map("tenant_id") @db.Uuid
-  channel      TenantNotificationChannel
+  id               String                     @id @default(uuid()) @db.Uuid
+  tenantId         String                     @map("tenant_id") @db.Uuid
+  channel          TenantNotificationChannel
   /// Email address or E.164 phone — whichever the channel used.
-  recipient    String                     @db.VarChar(255)
+  recipient        String                     @db.VarChar(255)
   /// Email only — SMS/WhatsApp have no separate subject line.
-  subject      String?                    @db.VarChar(200)
-  content      String
-  status       NotificationDeliveryStatus
-  /// Kaleyra message_id / nodemailer messageId — absent for a skip.
-  providerRef  String?                    @map("provider_ref")
-  errorMessage String?                    @map("error_message")
-  createdAt    DateTime                   @default(now()) @map("created_at")
+  subject          String?                    @db.VarChar(200)
+  content          String
+  status           NotificationDeliveryStatus
+  /// Kaleyra SMS message_id / Meta WhatsApp `wamid` / nodemailer messageId — absent for a skip.
+  providerRef      String?                    @map("provider_ref")
+  errorMessage     String?                    @map("error_message")
+  /// WhatsApp only: latest Meta status webhook value (`sent` | `delivered` | `read` | `failed`). Never downgraded.
+  providerStatus   String?                    @map("provider_status") @db.VarChar(20)
+  providerStatusAt DateTime?                  @map("provider_status_at")
+  createdAt        DateTime                   @default(now()) @map("created_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, channel, createdAt])
+  @@index([providerRef])
   @@map("notification_delivery_logs")
 }
 

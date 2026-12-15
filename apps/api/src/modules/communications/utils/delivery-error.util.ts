@@ -1,5 +1,3 @@
-import { WHATSAPP_ERROR_HINT } from '../constants/limits';
-
 const CHANNEL_LABEL: Record<string, string> = { EMAIL: 'Email', SMS: 'SMS', WHATSAPP: 'WhatsApp', PUSH: 'Push', IN_APP: 'In-app' };
 
 export function channelLabel(channel: string): string {
@@ -13,17 +11,18 @@ export function channelLabel(channel: string): string {
 export function humanizeDeliveryError(channel: string, raw: string | undefined | null): string {
   const text = (raw ?? '').trim();
   let message: string;
-  if (/Kaleyra is not configured/i.test(text)) {
+  if (/Kaleyra is not configured|WhatsApp is not configured/i.test(text)) {
     message = `The platform has not set up the ${channelLabel(channel)} provider yet, so this could not be sent.`;
   } else if (/No Kaleyra SMS sender id/i.test(text)) {
     message = 'The platform has no SMS sender ID configured yet, so this could not be sent.';
-  } else if (/No Kaleyra WhatsApp number/i.test(text)) {
-    message = 'The platform has no WhatsApp sender number configured yet, so this could not be sent.';
+  } else if (/WhatsApp sending is switched off/i.test(text)) {
+    message = 'The platform has switched WhatsApp sending off, so this could not be sent.';
+  } else if (/No WhatsApp template configured/i.test(text)) {
+    message = 'No WhatsApp template is set up for this message type yet, so the WhatsApp copy was skipped.';
   } else if (!text) {
     message = `${channelLabel(channel)} delivery failed.`;
   } else {
     message = `${channelLabel(channel)} delivery failed: ${text.replace(/\s+/g, ' ')}`;
   }
-  if (channel === 'WHATSAPP' && !/not set up|no whatsapp sender/i.test(message)) message += WHATSAPP_ERROR_HINT;
   return message.length > 400 ? `${message.slice(0, 397)}...` : message;
 }

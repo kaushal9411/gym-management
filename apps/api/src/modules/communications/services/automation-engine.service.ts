@@ -148,6 +148,7 @@ export class AutomationEngine {
             branding,
             richEmail: params.richEmail,
             pushData: params.pushData,
+            whatsappEvent: { eventKey: rule.key, vars },
           });
           if (result.outcome !== 'SKIPPED') sentAny = true;
         } catch (error) {

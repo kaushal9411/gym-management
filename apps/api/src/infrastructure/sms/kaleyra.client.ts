@@ -5,7 +5,7 @@ export interface MessageSendResult {
   messageId: string;
 }
 
-/** A failure that is deliberately never thrown (unconfigured platform, or configured without a sender id/number for this channel) — distinct from a genuine Kaleyra API error, which IS still thrown/rethrown past this client. */
+/** A failure that is deliberately never thrown (unconfigured platform, or configured without an SMS sender id) — distinct from a genuine Kaleyra API error, which IS still thrown/rethrown past this client. */
 export interface MessageSendSkipped {
   error: string;
 }
@@ -14,30 +14,13 @@ interface KaleyraSmsResponse {
   sms?: Array<{ message_id?: string }>;
 }
 
-interface KaleyraWhatsAppResponse {
-  code?: string;
-  data?: { message_id?: string };
-  error?: unknown;
-}
-
 /**
- * Thin Kaleyra Messages API wrapper for both SMS and WhatsApp (replaces the
- * previous messaging provider, same session — see docs/PROJECT-STATE.md's
- * Prompt 128 addenda). Plain REST, no SDK: `POST /v1/{sid}/sms/json` for
- * SMS, `POST /v2/{sid}/whatsapp/{whatsappNumber}/messages` for WhatsApp
- * (`{whatsappNumber}` in the path is the BUSINESS's own sending number, the
- * recipient goes in the body's `to` — confirmed against Kaleyra's own API
- * reference, not guessed). Credentials are resolved fresh on every send via
- * `PlatformNotificationCredentialService` (DB row, falling back to `.env`)
- * — never cached, so an admin's credential update takes effect on the very
- * next send. Mirrors `fcm.client.ts`'s "never required to boot, every
- * failure is caught and logged, never thrown past the caller" shape for the
- * NOT CONFIGURED case — but unlike FCM, a genuine send failure (bad number,
- * no open WhatsApp session window, etc.) IS rethrown, so the caller
- * (sms.worker.ts/whatsapp.worker.ts) can write a FAILED delivery-log row;
- * it just must never let that break the email/push legs of the same
- * notification event, which is already guaranteed by those being separate
- * queue jobs.
+ * Thin Kaleyra Messages API wrapper — SMS ONLY (WhatsApp moved to Meta's WhatsApp Cloud API,
+ * `infrastructure/whatsapp/meta-whatsapp.client.ts`). Plain REST, no SDK: `POST /v1/{sid}/sms/json`.
+ * Credentials are resolved fresh on every send via `PlatformNotificationCredentialService` (DB row,
+ * falling back to `.env`) — never cached, so an admin's credential update takes effect on the very
+ * next send. The NOT CONFIGURED case returns `{error}` (never thrown); a genuine Kaleyra API error IS
+ * rethrown so `sms.worker.ts` can retry and then write a FAILED delivery-log row.
  */
 class KaleyraClient {
   async sendSms(params: { to: string; body: string }): Promise<MessageSendResult | MessageSendSkipped> {
@@ -63,39 +46,6 @@ class KaleyraClient {
     const messageId = body.sms?.[0]?.message_id;
     if (!messageId) throw new Error('Kaleyra SMS response did not include a message_id.');
     return { messageId };
-  }
-
-  async sendWhatsApp(params: { to: string; body: string }): Promise<MessageSendResult | MessageSendSkipped> {
-    const config = await platformNotificationCredentialService.resolveMessagingConfig().catch(() => null);
-    if (!config) {
-      const error = 'Kaleyra is not configured.';
-      logger.warn(`WhatsApp message not sent — ${error}`, { to: params.to });
-      return { error };
-    }
-    if (!config.whatsappNumber) {
-      const error = 'No Kaleyra WhatsApp number is configured.';
-      logger.warn(`WhatsApp message not sent — ${error}`, { to: params.to });
-      return { error };
-    }
-
-    const response = await fetch(`https://${config.apiDomain}/v2/${config.sid}/whatsapp/${config.whatsappNumber}/messages`, {
-      method: 'POST',
-      headers: { 'api-key': config.apiKey, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        messaging_object: {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: params.to,
-          type: 'text',
-          text: { preview_url: 'false', body: params.body },
-        },
-      }),
-    });
-    const body = (await response.json().catch(() => null)) as KaleyraWhatsAppResponse | null;
-    if (!response.ok || !body?.data?.message_id) {
-      throw new Error(`Kaleyra WhatsApp request failed: ${response.status} ${JSON.stringify(body ?? {})}`);
-    }
-    return { messageId: body.data.message_id };
   }
 }
 

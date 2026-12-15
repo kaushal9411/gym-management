@@ -193,7 +193,7 @@ Response 201 `data` = `CampaignDto`:
   "failureReason": null,
   "createdBy": { "id": "uuid", "name": "Asha" } | null,
   "createdAt": "...", "updatedAt": "...",
-  "notices": ["WhatsApp ..."],            // human notes, e.g. the WhatsApp 24-hour-window limitation when WHATSAPP is selected
+  "notices": ["WhatsApp ..."],            // human notes, e.g. that WhatsApp goes out only via the platform-mapped Meta template (else skipped)
   "idempotentReplay": false               // only on create
 }
 ```
@@ -231,7 +231,7 @@ Response: `{ items: CampaignDto[], page, limit, total, totalPages, counts:{ all,
 ### GET /communications/campaigns/:id/recipients  (notifications:view)
 Query: `status?` (RecipientStatus), `channel?`, `search?` (member name/code), `page=1`, `limit=50` (max 200).
 Response: `{ items:[{ id, memberId (uuid), memberCode, memberName, channel, status, error|null, sentAt|null, heldUntil|null }], page, limit, total, totalPages }`. `error` is a human sentence ("Phone number is not valid", "Member opted out of SMS promotions", "Monthly SMS quota used up", provider error text, ...). No contact values are returned.
-For `SENT`: PUSH/IN_APP = accepted by our queue / written to the inbox; EMAIL/SMS/WHATSAPP = the provider call succeeded (delivery receipts are not tracked).
+For `SENT`: PUSH/IN_APP = accepted by our queue / written to the inbox; EMAIL/SMS/WHATSAPP = the provider call succeeded (WhatsApp delivered/read receipts from Meta's webhook update the Message Log row's `providerStatus`, not the campaign counters). WhatsApp is sent through Meta's Cloud API as the approved template the super admin mapped to `CAMPAIGN` (gym name + message); with no mapping the WhatsApp row is `SKIPPED_DISABLED` with error "No WhatsApp template configured…".
 
 ### PATCH /communications/campaigns/:id  (notifications:send)
 Only `DRAFT` or `SCHEDULED` (409 `INVALID_STATE` otherwise, including if the minute scheduler started it meanwhile). Any subset of: `name,title,body,channels,audienceMode,audienceFilter,pickedMemberIds,templateKey,scheduledAt,holdQuietHours,confirmLargeSend`. Same validation as create; a SCHEDULED campaign is re-checked (audience, quota, confirm). Returns `CampaignDto`.
