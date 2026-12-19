@@ -197,6 +197,9 @@ export function useUpdateTenantNotificationSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: Partial<NotificationSettings>) => gymSettingsService.updateNotificationSettings(payload),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['gym-settings', 'notifications'] }),
+    onSuccess: () => {
+      // The channel switches also decide what the template and campaign screens show.
+      for (const queryKey of [['gym-settings', 'notifications'], ['notifications', 'whatsapp-templates'], ['communications']]) void queryClient.invalidateQueries({ queryKey });
+    },
   });
 }

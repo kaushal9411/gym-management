@@ -1,14 +1,16 @@
 import { NotFoundError, ValidationError } from '../../../core/errors/app-error';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
-import { formatMoney } from '../../../infrastructure/mail/templates/base-layout';
+import { formatDate, formatMoney } from '../../../infrastructure/mail/templates/base-layout';
 import { memberInvoiceSummaryEmail } from '../../../infrastructure/mail/templates/member-templates';
 import { assertBranchAccess, getBranchAccess } from '../../authentication/middlewares/branch-access.middleware';
 import { AuditLogRepository } from '../../authentication/repositories/audit-log.repository';
 import type { IamActor } from '../../authentication/utils/actor.util';
+import { sendWhatsAppEvent } from '../../communications/services/whatsapp-event.service';
 import { decryptMemberContactNullable } from '../../members/utils/member-pii.util';
 import { TenantInvoiceSettingsRepository } from '../../settings/repositories/tenant-invoice-settings.repository';
 import { CHANNEL_GATE_DENIAL_MESSAGE, sendGatedEmail } from '../../tenant-notifications/services/channel-gate.service';
+import { notificationTemplateService } from '../../tenant-notifications/services/notification-template.service';
 import { tenantService } from '../../tenants/service/tenant.service';
 import type { GenerateInvoiceInput, InvoiceAnalyticsDto, InvoiceAnalyticsQuery, InvoiceItemDto, InvoiceItemInput, ListInvoicesQuery, MemberInvoiceDetailDto, MemberInvoiceListItemDto } from '../dto/finance.dto';
 import { MemberInvoiceRepository, type MemberInvoiceDetailRow, type MemberInvoiceListRow } from '../repositories/member-invoice.repository';
@@ -249,19 +251,32 @@ export class MemberInvoiceService {
       where: { tenantId: this.tenantId },
     });
     const currencySymbol = settings?.currencySymbol ?? '₹';
+    const amount = formatMoney(Number(invoice.totalAmount), currencySymbol);
+    const vars = { memberName: invoice.member.name, invoiceNumber: invoice.invoiceNumber, amount, dueDate: formatDate(invoice.dueDate) || '-', invoiceStatus: invoice.status };
     const mail = memberInvoiceSummaryEmail(
       branding,
       invoice.member.name,
       invoice.invoiceNumber,
       invoice.invoiceDate,
-      formatMoney(Number(invoice.totalAmount), currencySymbol),
+      amount,
       invoice.status === 'CANCELLED' ? 'UNPAID' : invoice.status,
       invoice.dueDate,
       invoice.items[0]?.description ?? null,
       { lineItems: invoice.items.map((item) => ({ description: item.description, quantity: item.quantity, amount: formatMoney(Number(item.amount), currencySymbol) })) },
+      await notificationTemplateService.emailCopy(this.tenantId, 'INVOICE_SENT', { ...vars, gymName: branding.tenantName }),
     );
     const gate = await sendGatedEmail(this.tenantId, { to, subject: mail.subject, html: mail.html });
     if (!gate.allowed) throw new ValidationError(CHANNEL_GATE_DENIAL_MESSAGE[gate.reason!]);
+    // Only to the member's own number — an overridden email address says nothing about who should get the WhatsApp copy.
+    if (!overrideEmail || overrideEmail === member?.email) {
+      await sendWhatsAppEvent({
+        tenantId: this.tenantId,
+        phone: member?.phone,
+        eventKey: 'INVOICE_SENT',
+        vars,
+        logText: `Invoice ${invoice.invoiceNumber} of ${amount}`,
+      });
+    }
     await this.audit(actor, 'member_invoice.emailed', id);
   }
 

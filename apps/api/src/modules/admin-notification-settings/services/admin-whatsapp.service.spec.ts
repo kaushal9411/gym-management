@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
+  inMeta: 'UNKNOWN' as unknown,
   row: null as Record<string, unknown> | null,
   updates: [] as Array<Record<string, unknown>>,
   creates: [] as Array<Record<string, unknown>>,
@@ -59,6 +60,7 @@ vi.mock('./whatsapp-config.service', async (orig) => {
 });
 vi.mock('../../../infrastructure/whatsapp/meta-whatsapp.client', () => ({
   metaWhatsAppClient: {
+    findTemplate: async () => state.inMeta,
     sendTemplate: async (msg: Record<string, unknown>) => {
       state.sendCalls.push(msg);
       if (state.sendResult instanceof Error) throw state.sendResult;
@@ -162,6 +164,23 @@ describe('templates', () => {
     expect(view.events.some((e) => e.key === 'CAMPAIGN')).toBe(true);
     expect(state.invalidations).toBe(1);
     expect(state.audits[0]!.action).toBe('admin.whatsapp_templates_updated');
+  });
+
+  it('believes Meta, not the checkbox, about the logo header', async () => {
+    const save = async (inMeta: unknown, logoHeader: boolean) => {
+      state.inMeta = inMeta;
+      state.row = { id: 'row-1', metaWaEnabled: true, metaWaTemplates: [] };
+      const view = await service.updateTemplates({ templates: [{ eventKey: 'CAMPAIGN', templateName: 'gym_update', languageCode: 'en', bodyParams: ['gymName'], headerParams: [], logoHeader }] }, 'admin-1', 'SUPER_ADMIN');
+      return Boolean(view.templates[0]!.logoHeader);
+    };
+    const found = (imageHeader: boolean) => ({ status: 'APPROVED', variableCount: 1, imageHeader });
+    expect(await save(found(true), false)).toBe(true);
+    expect(await save(found(false), true)).toBe(false);
+    expect(await save('UNKNOWN', true)).toBe(true);
+    await expect(save(null, false)).rejects.toThrow(/no template named/);
+    await expect(save({ ...found(true), status: 'PENDING' }, true)).rejects.toThrow(/not approved/);
+    await expect(save({ ...found(true), variableCount: 3 }, true)).rejects.toThrow(/same text/);
+    state.inMeta = 'UNKNOWN';
   });
 });
 

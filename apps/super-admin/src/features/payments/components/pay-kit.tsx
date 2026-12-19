@@ -55,7 +55,8 @@ export function NotFoundCard({ what, message, backHref, backLabel, onRetry }: { 
   );
 }
 
-export function CopyButton({ value, label }: { value: string; label: string }) {
+/** Icon-only by default; `showText` renders a labelled button ("Copy", or the given text) for values the admin is expected to copy elsewhere. */
+export function CopyButton({ value, label, showText = false }: { value: string; label: string; showText?: boolean | string }) {
   const [done, setDone] = React.useState(false);
   return (
     <button
@@ -65,9 +66,12 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
         e.stopPropagation();
         void navigator.clipboard.writeText(value).then(() => { setDone(true); toast.success('Copied to clipboard.'); window.setTimeout(() => setDone(false), 1500); }, () => toast.error('Copy failed.'));
       }}
-      className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className={showText
+        ? 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border bg-background px-3 text-[13px] font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'
+        : 'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'}
     >
       {done ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+      {showText ? (done ? 'Copied' : showText === true ? 'Copy' : showText) : null}
     </button>
   );
 }
@@ -104,7 +108,7 @@ export function tenantName(t: { name: string }): string { return t.name; }
 export function ConfirmRow({ text, confirmLabel, busy, onCancel, onConfirm }: { text: string; confirmLabel: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-      <span className="min-w-0 flex-1">{text}</span>
+      <span className="min-w-0 flex-1 basis-48">{text}</span>
       <Button size="sm" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
       <Button size="sm" onClick={onConfirm} disabled={busy}>{busy ? 'Working…' : confirmLabel}</Button>
     </div>

@@ -24,7 +24,7 @@ vi.mock('../../../infrastructure/cache/redis', () => ({
   redis: { get: async () => null, set: async () => 'OK', del: async () => 0, incr: async () => 1, expire: async () => 1, on: () => undefined, call: async () => null },
   disconnectRedis: async () => undefined,
 }));
-vi.mock('../../../infrastructure/database/prisma', () => ({ prisma: {} }));
+vi.mock('../../../infrastructure/database/prisma', () => ({ prisma: { emailTemplate: { findMany: async () => [] } } }));
 vi.mock('../../../infrastructure/database/tenant-scoped-client', () => ({ getTenantScopedClient: () => ({}) }));
 vi.mock('../../../infrastructure/queue/connection', () => ({ queueConnection: {}, createQueueConnection: () => ({}) }));
 vi.mock('bullmq', () => {

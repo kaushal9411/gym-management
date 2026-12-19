@@ -8,6 +8,7 @@ import { enqueueEmail } from '../../../infrastructure/queue/email.queue';
 import { enqueuePush } from '../../../infrastructure/queue/push.queue';
 import { enqueueSms } from '../../../infrastructure/queue/sms.queue';
 import { enqueueWhatsApp } from '../../../infrastructure/queue/whatsapp.queue';
+import { whatsAppLogoUrl } from '../../../infrastructure/whatsapp/logo-header.util';
 import { CAMPAIGN_WHATSAPP_EVENT } from '../../admin-notification-settings/constants/whatsapp-events';
 import { findWhatsAppTemplate } from '../../admin-notification-settings/services/whatsapp-config.service';
 import { buildWhatsAppTemplate, type ResolvedWhatsAppTemplate } from '../../admin-notification-settings/utils/whatsapp-template.util';
@@ -56,10 +57,15 @@ export interface WhatsAppEventContext {
 /** Recorded on the Message Log / campaign row when an event has no Meta template mapped — WhatsApp is never sent as business-initiated free text. */
 export const NO_WHATSAPP_TEMPLATE_MESSAGE = 'No WhatsApp template configured for this message type - the platform has to map an approved Meta template first.';
 
-/** The approved Meta template for an event with its variables filled in, or null when the super admin has not mapped one. */
-export async function prepareWhatsAppTemplate(ctx: WhatsAppEventContext): Promise<ResolvedWhatsAppTemplate | null> {
-  const mapping = await findWhatsAppTemplate(ctx.eventKey);
-  return mapping ? buildWhatsAppTemplate(mapping, ctx.vars) : null;
+/** The approved Meta template for an event with its variables filled in (the gym's own, else the platform default), or null when there is neither. */
+export async function prepareWhatsAppTemplate(tenantId: string, ctx: WhatsAppEventContext): Promise<ResolvedWhatsAppTemplate | null> {
+  const mapping = await findWhatsAppTemplate(tenantId, ctx.eventKey);
+  if (!mapping) return null;
+  if (!mapping.logoHeader && ![...mapping.bodyParams, ...mapping.headerParams].includes('gymPhone')) return buildWhatsAppTemplate(mapping, ctx.vars);
+  const branding = await loadEmailBranding(tenantId);
+  // "For help, call {{gymPhone}}" still reads well when the gym has not entered a number.
+  const template = buildWhatsAppTemplate(mapping, { ...ctx.vars, gymPhone: branding.supportPhone || 'the front desk' });
+  return mapping.logoHeader ? { ...template, headerImageUrl: whatsAppLogoUrl(branding.logoUrl) } : template;
 }
 
 export function gateDenialMessage(channel: TenantNotificationChannel, reason: ChannelGateReason): string {
@@ -87,7 +93,7 @@ export async function gateAndEnqueue(args: {
   // WhatsApp: resolve the approved template BEFORE the gate, so an unmapped event neither consumes quota nor is sent as free text.
   let template: ResolvedWhatsAppTemplate | null = null;
   if (args.channel === 'WHATSAPP') {
-    template = await prepareWhatsAppTemplate(args.whatsapp ?? { eventKey: CAMPAIGN_WHATSAPP_EVENT, vars: {} });
+    template = await prepareWhatsAppTemplate(args.tenantId, args.whatsapp ?? { eventKey: CAMPAIGN_WHATSAPP_EVENT, vars: {} });
     if (!template) {
       const deliveryLogId = await recordNotificationDelivery({
         tenantId: args.tenantId,

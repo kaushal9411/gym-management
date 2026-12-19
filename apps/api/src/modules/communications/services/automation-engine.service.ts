@@ -3,8 +3,9 @@ import type { AutomationRuleKey } from '@prisma/client';
 import { logger } from '../../../core/logging/logger';
 import { getTenantScopedClient } from '../../../infrastructure/database/tenant-scoped-client';
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
-import type { EmailBranding } from '../../../infrastructure/mail/templates/base-layout';
+import type { EmailBranding, EmailCopy } from '../../../infrastructure/mail/templates/base-layout';
 import { renderTemplate } from '../../tenant-notifications/constants/default-templates';
+import { isChannelSwitchedOn } from '../../tenant-notifications/services/channel-gate.service';
 import { notificationTemplateService, type EffectiveTemplateDto } from '../../tenant-notifications/services/notification-template.service';
 import { tenantNotificationService } from '../../tenant-notifications/services/tenant-notification.service';
 import { AUTOMATION_RULES, mergeRule, type EffectiveRule } from '../constants/automation-rules';
@@ -28,7 +29,7 @@ export interface DispatchParams {
   /** Text used when neither the rule nor a customised legacy template overrides it. */
   fallbackText?: { title: string; body: string };
   /** Replaces the generic title/body email (invoice reminders keep their detailed layout). */
-  richEmail?: (branding: EmailBranding) => { subject: string; html: string };
+  richEmail?: (branding: EmailBranding, copy?: EmailCopy) => { subject: string; html: string };
   /** Also drop a note in the staff Notification Center (legacy behaviour of the template-linked rules). */
   staffFeed?: boolean;
   /** Override the rule's own kind: promotional sends honour a member's opt-out, transactional ones never do. */
@@ -89,18 +90,18 @@ export class AutomationEngine {
     return value;
   }
 
-  /** Title / body for a rule: the saved override, else the gym's customised legacy template, else the built-in default. */
-  async textFor(rule: EffectiveRule, fallback?: { title: string; body: string }): Promise<{ title: string; body: string }> {
+  /** Title / body for a rule: the saved override, else the gym's own / the super admin's template text, else the built-in default. `edited` = anything but the built-in. */
+  async textFor(rule: EffectiveRule, fallback?: { title: string; body: string }): Promise<{ title: string; body: string; edited: boolean }> {
     let title = rule.titleOverride;
     let body = rule.bodyOverride;
     if ((title === null || body === null) && rule.def.legacyTemplate) {
       const { template } = await this.legacyTemplate(rule.def.legacyTemplate);
-      if (template.isCustomized) {
+      if (template.textSource !== 'BUILT_IN') {
         title = title ?? template.titleTemplate;
         body = body ?? template.bodyTemplate;
       }
     }
-    return { title: title ?? fallback?.title ?? rule.def.defaultTitle, body: body ?? fallback?.body ?? rule.def.defaultBody };
+    return { title: title ?? fallback?.title ?? rule.def.defaultTitle, body: body ?? fallback?.body ?? rule.def.defaultBody, edited: title !== null || body !== null };
   }
 
   async gymBranding(): Promise<EmailBranding> {
@@ -129,6 +130,9 @@ export class AutomationEngine {
       const text = await this.textFor(rule, params.fallbackText);
       const title = renderPlaceholders(text.title, vars);
       const body = renderPlaceholders(text.body, vars);
+      // The detailed emails keep their layout but must say what the gym / super admin wrote.
+      const { richEmail } = params;
+      const copy = text.edited ? { subject: title, message: body } : undefined;
       const respectOptOut = params.respectOptOut ?? rule.def.kind === 'PROMOTIONAL';
       const inboxViaPush = !rule.channels.includes('IN_APP');
 
@@ -136,6 +140,10 @@ export class AutomationEngine {
       for (const channel of rule.channels) {
         if (respectOptOut && isOptedOut(profile, channel)) continue;
         try {
+          // WhatsApp is a built-in default next to email: stay silent for gyms that never turned it on. Inside the try on
+          // purpose: a failed lookup must not release the claim after the email has gone (that would send it twice).
+          // eslint-disable-next-line no-await-in-loop -- at most one lookup per dispatch
+          if (channel === 'WHATSAPP' && rule.isDefault && !(await isChannelSwitchedOn(this.tenantId, 'WHATSAPP'))) continue;
           // eslint-disable-next-line no-await-in-loop -- a handful of channels per member, sequential keeps the gate's counter simple
           const result = await sendToMember({
             tenantId: this.tenantId,
@@ -146,7 +154,7 @@ export class AutomationEngine {
             category: rule.def.category,
             inboxViaPush,
             branding,
-            richEmail: params.richEmail,
+            richEmail: richEmail && ((b) => richEmail(b, copy)),
             pushData: params.pushData,
             whatsappEvent: { eventKey: rule.key, vars },
           });

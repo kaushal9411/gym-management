@@ -62,6 +62,18 @@ export async function checkAndConsumeChannelQuota(tenantId: string, channel: Gat
   return { allowed: true };
 }
 
+/**
+ * Is the channel on at all (platform ceiling AND gym toggle)? Reads only — consumes no quota and logs nothing. Used so a
+ * channel that is merely a built-in DEFAULT (WhatsApp accompanies every email) stays silent for gyms that never turned it
+ * on, instead of filling their Message Log with "disabled" rows. `checkAndConsumeChannelQuota` is still the real gate.
+ */
+export async function isChannelSwitchedOn(tenantId: string, channel: GatedChannel): Promise<boolean> {
+  const db = getTenantScopedClient(tenantId);
+  const limit = await db.tenantNotificationChannelLimit.findUnique({ where: { tenantId } });
+  if (!readLimit(limit, channel).enabled) return false;
+  return readTenantToggle(await db.tenantSettings.findUnique({ where: { tenantId } }), channel);
+}
+
 export function readLimit(
   limit: { emailEnabled: boolean; emailMonthlyLimit: number | null; smsEnabled: boolean; smsMonthlyLimit: number | null; whatsappEnabled: boolean; whatsappMonthlyLimit: number | null } | null,
   channel: GatedChannel,

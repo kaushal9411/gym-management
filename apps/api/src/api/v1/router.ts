@@ -82,7 +82,7 @@ import { subscriptionRouter } from '../../modules/subscription/routes/subscripti
 import { ticketRouter } from '../../modules/support/routes/ticket.routes';
 import { tenantAnnouncementRouter } from '../../modules/tenant-announcements/routes/tenant-announcement.routes';
 import { messageLogRouter } from '../../modules/tenant-notifications/routes/message-log.routes';
-import { notificationTemplateRouter } from '../../modules/tenant-notifications/routes/notification-template.routes';
+import { notificationTemplateRouter, tenantWhatsAppTemplateRouter } from '../../modules/tenant-notifications/routes/notification-template.routes';
 import { tenantNotificationRouter } from '../../modules/tenant-notifications/routes/tenant-notification.routes';
 import { tenantService } from '../../modules/tenants/service/tenant.service';
 import { userRouter } from '../../modules/users/routes/user.routes';
@@ -147,6 +147,7 @@ v1Router.use('/bookings', classBookingRouter);
 // pre-existing platform-plane consumption-only endpoint), see
 // BACKEND-GUIDE.md §Notifications & Communication for the naming rationale.
 v1Router.use('/notifications/templates', notificationTemplateRouter);
+v1Router.use('/notifications/whatsapp-templates', tenantWhatsAppTemplateRouter);
 v1Router.use('/notifications/message-log', messageLogRouter);
 v1Router.use('/notifications', tenantNotificationRouter);
 v1Router.use('/announcements', announcementRouter);

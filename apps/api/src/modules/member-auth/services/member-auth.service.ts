@@ -249,6 +249,7 @@ export class MemberAuthService {
     });
     eventBus.emitEvent(MemberAuthEvents.ActivationRequested, {
       tenantId: this.tenantId,
+      memberId,
       email,
       name: memberName,
       token,

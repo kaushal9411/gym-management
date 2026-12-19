@@ -2,218 +2,153 @@
 
 import * as React from 'react';
 import { toast } from 'sonner';
-import { Plus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toAdminServiceError } from '@/features/auth/services/api-client';
-import { Chip, Panel } from '@/features/dashboard/components/ui';
-import { ConfirmRow } from '@/features/payments/components/pay-kit';
-import { FIELD, Field } from '@/features/shell/components/page-kit';
+import { Chip, EmptyNote, Panel } from '@/features/dashboard/components/ui';
+import { ConfirmRow, CopyButton } from '@/features/payments/components/pay-kit';
 import { ErrorNote } from '@/features/tenants/components/detail/tabs/_shared/kit';
-import { cn } from '@/lib/utils';
 import { useSaveWhatsAppTemplates, useWhatsAppTemplates } from '../hooks/use-whatsapp';
+import { extractPlaceholders, toMetaBody } from '../lib/template-text';
 import type { WhatsAppEventDef, WhatsAppTemplateMapping } from '../types';
+import { CategoryChip, FormError, MetaDetails } from './template-kit';
+import { eventParams, WhatsAppTemplateForm } from './whatsapp-template-form';
 
-const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
-const LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2,3})?$/;
+/** Saved row whose message type the server no longer lists: still shown, so it can be removed. */
+const missingEvent = (key: string): WhatsAppEventDef => ({ key, label: key, group: 'event', variables: [], suggestedName: '', suggestedText: '', category: 'UTILITY', samples: {} });
 
-interface Draft {
-  /** Index being edited, or null for a new row. */
-  index: number | null;
-  eventKey: string;
-  templateName: string;
-  languageCode: string;
-  bodyParams: string[];
-  headerParam: string;
-}
-
-const emptyDraft = (eventKey = ''): Draft => ({ index: null, eventKey, templateName: '', languageCode: 'en', bodyParams: ['gymName'], headerParam: '' });
-
-function draftError(d: Draft): string | null {
-  if (!d.eventKey) return 'Choose a message type.';
-  if (!TEMPLATE_NAME.test(d.templateName.trim())) return 'Template name: lowercase letters, digits and _ exactly as approved in Meta.';
-  if (!LANGUAGE.test(d.languageCode.trim())) return 'Language code looks like en or en_US (the approved template\'s language).';
-  if (d.bodyParams.length > 10) return 'At most 10 body variables.';
-  if (!d.bodyParams.includes('gymName') && d.headerParam !== 'gymName') return 'Include gymName so members can see which gym the message is from.';
-  return null;
-}
-
-/** Ordered variable chips: {{1}} gymName, {{2}} firstName ... */
-function VarChips({ names, onRemove }: { names: string[]; onRemove?: (i: number) => void }) {
-  if (names.length === 0) return <span className="text-xs text-muted-foreground">No variables</span>;
+function NotSetUpDetails({ event }: { event: WhatsAppEventDef }) {
+  const names = event.category === 'AUTHENTICATION' ? ['code'] : extractPlaceholders(event.suggestedText);
   return (
-    <span className="flex flex-wrap gap-1">
-      {names.map((n, i) => (
-        <span key={`${n}-${i}`} className="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-1.5 py-0.5 font-mono text-[11px]">
-          <span className="text-muted-foreground">{`{{${i + 1}}}`}</span>{n}
-          {onRemove ? (
-            <button type="button" aria-label={`Remove ${n}`} className="rounded text-muted-foreground hover:text-foreground" onClick={() => onRemove(i)}><X className="size-3" aria-hidden /></button>
-          ) : null}
-        </span>
-      ))}
-    </span>
+    <details className="mt-2">
+      <summary className="w-fit cursor-pointer rounded-sm text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring">Name, category, header and samples for Meta</summary>
+      <div className="mt-2">
+        <MetaDetails logoHeader={event.category !== 'AUTHENTICATION'} what={event.label} templateName={event.suggestedName} category={event.category} metaBody={toMetaBody(event.suggestedText)} params={eventParams(event, names)} />
+      </div>
+    </details>
   );
 }
 
 /**
- * Event -> approved Meta template mapping. Meta only delivers business-initiated WhatsApp messages as approved
- * templates, so an event without a row here is SKIPPED (recorded in the gym's Message Log), never sent as free text.
+ * Default WhatsApp templates: message type -> approved Meta template. Meta only delivers business-initiated messages
+ * as approved templates, so a type without a row here is SKIPPED (recorded in the gym's Message Log), never sent as free text.
  */
 export function WhatsAppTemplatesPanel({ canManage }: { canManage: boolean }) {
   const q = useWhatsAppTemplates();
   const save = useSaveWhatsAppTemplates();
-  const [draft, setDraft] = React.useState<Draft | null>(null);
-  const [addVar, setAddVar] = React.useState('');
-  const [confirmRemove, setConfirmRemove] = React.useState<number | null>(null);
+  const [open, setOpen] = React.useState<{ key: string; mode: 'edit' | 'remove' } | null>(null);
 
-  if (q.isPending) return <Skeleton className="h-64 rounded-[14px]" />;
-  if (q.isError || !q.data) return <ErrorNote what="WhatsApp templates" message={q.error?.message} onRetry={() => void q.refetch()} />;
+  if (q.isPending) return <Skeleton className="h-96 rounded-[14px]" />;
+  if (!q.data) return <ErrorNote what="WhatsApp templates" message={q.error?.message} onRetry={() => void q.refetch()} />;
 
   const { templates, events } = q.data;
-  const eventByKey = new Map<string, WhatsAppEventDef>(events.map((e) => [e.key, e]));
-  const mappedKeys = new Set(templates.map((t) => t.eventKey));
-  const unmapped = events.filter((e) => !mappedKeys.has(e.key));
-  const draftEvent = draft ? eventByKey.get(draft.eventKey) : undefined;
-  const error = draft ? draftError(draft) : null;
+  const eventByKey = new Map(events.map((e) => [e.key, e]));
+  const savedKeys = new Set(templates.map((t) => t.eventKey));
+  const notSetUp = events.filter((e) => !savedKeys.has(e.key));
+  const serverError = save.error ? toAdminServiceError(save.error).message : null;
 
+  const openRow = (key: string, mode: 'edit' | 'remove') => { save.reset(); setOpen({ key, mode }); };
   const persist = async (next: WhatsAppTemplateMapping[], okMessage: string) => {
     try {
       await save.mutateAsync(next);
       toast.success(okMessage);
-      return true;
-    } catch (err) {
-      toast.error(toAdminServiceError(err).message);
-      return false;
+      setOpen(null);
+    } catch {
+      // Shown inline from save.error.
     }
   };
-
-  const onSaveDraft = async () => {
-    if (!draft || error) return;
-    const row: WhatsAppTemplateMapping = {
-      eventKey: draft.eventKey,
-      templateName: draft.templateName.trim(),
-      languageCode: draft.languageCode.trim(),
-      bodyParams: draft.bodyParams,
-      headerParams: draft.headerParam ? [draft.headerParam] : [],
-    };
-    const next = draft.index === null ? [...templates, row] : templates.map((t, i) => (i === draft.index ? row : t));
-    if (await persist(next, 'WhatsApp template mapping saved')) setDraft(null);
-  };
-
-  const onRemove = async (index: number) => {
-    if (await persist(templates.filter((_, i) => i !== index), 'Mapping removed — that message type is now skipped on WhatsApp')) setConfirmRemove(null);
-  };
+  const onSave = (row: WhatsAppTemplateMapping) =>
+    void persist(savedKeys.has(row.eventKey) ? templates.map((t) => (t.eventKey === row.eventKey ? row : t)) : [...templates, row], 'WhatsApp template saved.');
+  const isOpen = (key: string, mode: 'edit' | 'remove') => open?.key === key && open.mode === mode;
+  const form = (event: WhatsAppEventDef, mapping: WhatsAppTemplateMapping | null) => (
+    <WhatsAppTemplateForm event={event} mapping={mapping} busy={save.isPending} serverError={serverError} onSave={onSave} onCancel={() => setOpen(null)} />
+  );
 
   return (
-    <Panel
-      title="WhatsApp templates"
-      hint="Map each message type to a template approved in Meta (WhatsApp Manager > Message templates). Unmapped types are skipped on WhatsApp."
-      right={<Chip tone={templates.length ? 'green' : 'amber'}>{templates.length} of {events.length} mapped</Chip>}
-    >
-      <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">
-          Variables fill the approved template&apos;s <code>{'{{1}}'}</code>, <code>{'{{2}}'}</code>… in order. Every mapping must include <b>gymName</b> so members know which gym wrote.
-          For gym campaigns, create a generic template such as <i>&quot;Update from {'{{1}}'}: {'{{2}}'}&quot;</i> and map <b>Campaigns</b> to <code>gymName</code>, <code>message</code> — Meta must approve it first.
-        </p>
-
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[720px] text-[13px]">
-            <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 font-semibold">Message type</th>
-                <th className="px-3 py-2 font-semibold">Template</th>
-                <th className="px-3 py-2 font-semibold">Language</th>
-                <th className="px-3 py-2 font-semibold">Variables (in order)</th>
-                <th className="px-3 py-2" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {templates.length === 0 ? (
-                <tr><td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">No templates mapped yet — every WhatsApp message is skipped until you add one.</td></tr>
-              ) : templates.map((t, i) => (
-                <tr key={t.eventKey} className="border-t align-top">
-                  <td className="px-3 py-2">{eventByKey.get(t.eventKey)?.label ?? t.eventKey}<span className="block font-mono text-[11px] text-muted-foreground">{t.eventKey}</span></td>
-                  <td className="px-3 py-2 font-mono text-xs">{t.templateName}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{t.languageCode}</td>
-                  <td className="px-3 py-2">
-                    {t.headerParams.length ? <span className="mb-1 block text-[11px] text-muted-foreground">Header: <span className="font-mono">{t.headerParams.join(', ')}</span></span> : null}
-                    <VarChips names={t.bodyParams} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right">
-                    {canManage ? (
-                      <>
-                        <Button size="sm" variant="ghost" disabled={save.isPending || draft !== null} onClick={() => setDraft({ index: i, eventKey: t.eventKey, templateName: t.templateName, languageCode: t.languageCode, bodyParams: [...t.bodyParams], headerParam: t.headerParams[0] ?? '' })}>Edit</Button>
-                        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={save.isPending || draft !== null} onClick={() => setConfirmRemove(i)}>Remove</Button>
-                      </>
+    <div className="space-y-4">
+      <Panel title="WhatsApp default templates" right={<Chip tone={notSetUp.length ? 'amber' : 'green'}>{events.length - notSetUp.length} of {events.length} set up</Chip>}>
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">Every gym uses these, unless you approved that gym&apos;s own text. Each one must first be created and approved in Meta (WhatsApp Manager &gt; Message templates). The logo, name and phone number are filled in for each gym.</p>
+          {templates.length === 0 ? <EmptyNote>No template is set up yet, so gyms send nothing on WhatsApp. Start with the list below.</EmptyNote> : (
+            <ul className="divide-y rounded-lg border">
+              {templates.map((t) => {
+                const event = eventByKey.get(t.eventKey) ?? missingEvent(t.eventKey);
+                return (
+                  <li key={t.eventKey} className="p-3">
+                    <div className="flex flex-wrap items-start gap-3">
+                      <div className="min-w-0 flex-1 basis-60 space-y-1.5">
+                        <h3 className="text-[13px] font-semibold">{event.label}</h3>
+                        <p className="break-all font-mono text-xs text-muted-foreground">{t.templateName} · {t.languageCode}</p>
+                        {t.bodyText ? (
+                          <p className="whitespace-pre-wrap break-words text-[13px]">{t.bodyText}</p>
+                        ) : event.category === 'AUTHENTICATION' ? (
+                          <p className="text-[13px] text-muted-foreground">Meta writes the text of this message.</p>
+                        ) : (
+                          <p className="text-[13px] text-amber-800 dark:text-amber-300">Message text not added yet. Gyms cannot see the wording.</p>
+                        )}
+                        <p className="break-words font-mono text-[11px] text-muted-foreground">
+                          {t.logoHeader ? 'Header: gym logo · ' : ''}
+                          {t.headerParams.length ? `Header: ${t.headerParams.join(', ')} · ` : ''}
+                          {t.bodyParams.length ? t.bodyParams.map((n, i) => `{{${i + 1}}} = ${n}`).join(', ') : 'No variables'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {t.bodyText ? <CopyButton value={toMetaBody(t.bodyText)} label={`text for Meta: ${event.label}`} showText="Copy text for Meta" /> : null}
+                        {canManage ? (
+                          <>
+                            <Button size="sm" variant="ghost" aria-label={`Edit ${event.label}`} disabled={open !== null || !eventByKey.has(t.eventKey)} onClick={() => openRow(t.eventKey, 'edit')}>Edit</Button>
+                            <Button size="sm" variant="ghost" aria-label={`Remove ${event.label}`} className="text-destructive hover:text-destructive" disabled={open !== null} onClick={() => openRow(t.eventKey, 'remove')}>Remove</Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                    {isOpen(t.eventKey, 'edit') ? form(event, t) : null}
+                    {isOpen(t.eventKey, 'remove') ? (
+                      <div className="mt-3 space-y-2">
+                        <ConfirmRow
+                          text={`Remove the template for "${event.label}"? Gyms without their own approved text will stop sending this message on WhatsApp.`}
+                          confirmLabel="Remove template" busy={save.isPending} onCancel={() => setOpen(null)}
+                          onConfirm={() => void persist(templates.filter((x) => x.eventKey !== t.eventKey), 'WhatsApp template removed.')}
+                        />
+                        <FormError>{serverError}</FormError>
+                      </div>
                     ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
+      </Panel>
 
-        {confirmRemove !== null ? (
-          <ConfirmRow
-            text={`Remove the mapping for "${eventByKey.get(templates[confirmRemove]?.eventKey ?? '')?.label ?? ''}"? WhatsApp copies of that message will be skipped.`}
-            confirmLabel="Remove mapping" busy={save.isPending} onCancel={() => setConfirmRemove(null)} onConfirm={() => void onRemove(confirmRemove)}
-          />
-        ) : null}
-
-        {draft ? (
-          <div className="space-y-3 rounded-lg border border-primary/40 p-3">
-            <p className="text-[13px] font-semibold">{draft.index === null ? 'Add a mapping' : 'Edit mapping'}</p>
-            <div className="grid gap-3 md:grid-cols-3">
-              <Field label="Message type" htmlFor="wa-map-event">
-                <select id="wa-map-event" className={FIELD} value={draft.eventKey} disabled={draft.index !== null}
-                  onChange={(e) => setDraft({ ...draft, eventKey: e.target.value, bodyParams: draft.bodyParams.filter((v) => eventByKey.get(e.target.value)?.variables.includes(v)) })}>
-                  <option value="">Select…</option>
-                  {(draft.index === null ? unmapped : events).map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}
-                </select>
-              </Field>
-              <Field label="Approved template name" htmlFor="wa-map-name">
-                <input id="wa-map-name" className={FIELD} spellCheck={false} placeholder="membership_expiring" value={draft.templateName} onChange={(e) => setDraft({ ...draft, templateName: e.target.value })} />
-              </Field>
-              <Field label="Language code" htmlFor="wa-map-lang">
-                <input id="wa-map-lang" className={FIELD} spellCheck={false} placeholder="en" value={draft.languageCode} onChange={(e) => setDraft({ ...draft, languageCode: e.target.value })} />
-              </Field>
-            </div>
-            <div className="space-y-2">
-              <span className="text-xs font-medium">Body variables, in order</span>
-              <VarChips names={draft.bodyParams} onRemove={(i) => setDraft({ ...draft, bodyParams: draft.bodyParams.filter((_, j) => j !== i) })} />
-              <div className="flex flex-wrap items-center gap-2">
-                <select aria-label="Variable to add" className={cn(FIELD, 'w-56')} value={addVar} disabled={!draftEvent} onChange={(e) => setAddVar(e.target.value)}>
-                  <option value="">{draftEvent ? 'Choose a variable…' : 'Choose a message type first'}</option>
-                  {draftEvent?.variables.map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-                <Button type="button" size="sm" variant="outline" disabled={!addVar || draft.bodyParams.length >= 10} onClick={() => { setDraft({ ...draft, bodyParams: [...draft.bodyParams, addVar] }); setAddVar(''); }}>
-                  <Plus className="size-3.5" aria-hidden /> Add as {`{{${draft.bodyParams.length + 1}}}`}
-                </Button>
-                <label className="ml-auto flex items-center gap-2 text-xs">
-                  Header variable (optional)
-                  <select className={cn(FIELD, 'w-40')} value={draft.headerParam} disabled={!draftEvent} onChange={(e) => setDraft({ ...draft, headerParam: e.target.value })}>
-                    <option value="">None</option>
-                    {draftEvent?.variables.map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
-                </label>
-              </div>
-              <p className="text-[11px] text-muted-foreground"><b>title</b> / <b>message</b> = the gym&apos;s own rendered notification title and text; the rest are the event&apos;s values.</p>
-            </div>
-            {error ? <p className="text-xs text-destructive">{error}</p> : null}
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => void onSaveDraft()} disabled={!!error || save.isPending}>{save.isPending ? 'Saving…' : 'Save mapping'}</Button>
-              <Button size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={save.isPending}>Cancel</Button>
-            </div>
+      {notSetUp.length ? (
+        <Panel title="Not set up - gyms send nothing" right={<Chip tone="amber">{notSetUp.length}</Chip>} index={1}>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">For each message: copy the text, create the template in Meta, wait until Meta shows it as Approved, then click Set up.</p>
+            <ul className="divide-y rounded-lg border">
+              {notSetUp.map((e) => (
+                <li key={e.key} className="p-3">
+                  <div className="flex flex-wrap items-start gap-3">
+                    <div className="min-w-0 flex-1 basis-60 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-[13px] font-semibold">{e.label}</h3>
+                        <CategoryChip category={e.category} />
+                      </div>
+                      <p className="whitespace-pre-wrap break-words text-[13px] text-muted-foreground">{e.suggestedText || 'Meta writes the text of this message.'}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {e.suggestedText ? <CopyButton value={toMetaBody(e.suggestedText)} label={`text for Meta: ${e.label}`} showText="Copy text for Meta" /> : null}
+                      {canManage ? <Button size="sm" variant="outline" aria-label={`Set up ${e.label}`} disabled={open !== null} onClick={() => openRow(e.key, 'edit')}>Set up</Button> : null}
+                    </div>
+                  </div>
+                  {isOpen(e.key, 'edit') ? form(e, null) : <NotSetUpDetails event={e} />}
+                </li>
+              ))}
+            </ul>
           </div>
-        ) : canManage && unmapped.length ? (
-          <Button variant="outline" size="sm" onClick={() => setDraft(emptyDraft())} disabled={confirmRemove !== null}><Plus className="size-3.5" aria-hidden /> Add mapping</Button>
-        ) : null}
-
-        {unmapped.length ? (
-          <p className="text-xs text-muted-foreground">Skipped on WhatsApp until mapped: {unmapped.map((e) => e.label).join(' · ')}</p>
-        ) : null}
-      </div>
-    </Panel>
+        </Panel>
+      ) : null}
+    </div>
   );
 }

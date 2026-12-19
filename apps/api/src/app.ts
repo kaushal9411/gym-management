@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -123,6 +125,8 @@ export function createApp(): Express {
   // Local-disk storage fallback (`core/storage/local-storage.util.ts`) —
   // only ever reached when AWS S3 isn't configured (no S3_* credentials).
   app.use('/uploads', express.static(LOCAL_UPLOADS_DIR));
+  // Public pictures shipped with the app (the default WhatsApp header image, downloaded by Meta).
+  app.use('/brand', express.static(join(process.cwd(), 'assets', 'brand'), { maxAge: '7d' }));
 
   // Swagger UI ships an inline bootstrap script/style — it genuinely needs
   // `'unsafe-inline'`, which the app-wide CSP above deliberately doesn't

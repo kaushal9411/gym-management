@@ -26,9 +26,15 @@ export function startWhatsAppWorker(): Worker<WhatsAppJobData> {
             languageCode: template.languageCode,
             bodyParams: template.bodyParams,
             headerParams: template.headerParams,
+            headerImageUrl: template.headerImageUrl,
+            otpCode: template.otpCode,
             callbackData: job.data.tenantId,
           })
         : { error: NO_TEMPLATE_REASON };
+      if (job.data.skipDeliveryLog) {
+        if ('error' in result) logger.warn('WhatsApp login code was not accepted', { jobId: job.id, error: result.error });
+        return;
+      }
       const logId = await recordNotificationDelivery({
         tenantId: job.data.tenantId,
         channel: 'WHATSAPP',
@@ -52,7 +58,7 @@ export function startWhatsAppWorker(): Worker<WhatsAppJobData> {
   worker.on('completed', (job) => logger.info('WhatsApp job completed', { jobId: job.id, to: job.data.to }));
   worker.on('failed', async (job, err) => {
     logger.error('WhatsApp job failed', { jobId: job?.id, to: job?.data.to, error: err.message, attempts: job?.attemptsMade });
-    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+    if (job && !job.data.skipDeliveryLog && job.attemptsMade >= (job.opts.attempts ?? 1)) {
       const logId = await recordNotificationDelivery({
         tenantId: job.data.tenantId,
         channel: 'WHATSAPP',

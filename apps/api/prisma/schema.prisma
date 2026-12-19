@@ -260,6 +260,7 @@ model Tenant {
   scheduledReports         ScheduledReport[]
   tenantAnnouncements      TenantAnnouncement[]
   notificationTemplates    NotificationTemplate[]
+  whatsappTemplates        TenantWhatsAppTemplate[]
   notificationChannelLimit TenantNotificationChannelLimit?
   notificationUsage        TenantNotificationUsage[]
   notificationDeliveryLogs NotificationDeliveryLog[]
@@ -3419,7 +3420,7 @@ model PlatformNotificationCredential {
   /// Shared token Meta echoes back on the webhook verification GET — shown to the admin, generated server-side.
   metaWaVerifyToken          String?  @map("meta_wa_verify_token")
   metaWaGraphVersion         String?  @map("meta_wa_graph_version")
-  /// Event key -> approved Meta template mapping: `[{ eventKey, templateName, languageCode, bodyParams[], headerParams[] }]`.
+  /// Event key -> approved Meta template mapping: `[{ eventKey, templateName, languageCode, bodyParams[], headerParams[], bodyText? }]`.
   metaWaTemplates            Json     @default("[]") @map("meta_wa_templates")
   updatedAt                  DateTime @updatedAt @map("updated_at")
   updatedBy                  String?  @map("updated_by") @db.Uuid
@@ -3736,18 +3737,14 @@ model Currency {
   @@map("currencies")
 }
 
-/// Admin-managed template CATALOG — subject/body/variables are editable
-/// from the portal. NOTE (scope boundary, documented not hidden): the actual
-/// send paths built in Prompts 5/7/8 (auth-templates.ts, onboarding-
-/// templates.ts, billing-templates.ts) still use their own hardcoded TS
-/// template functions; wiring every existing send call site to fetch from
-/// this table instead is a follow-up, not done here. This table lets the
-/// portal manage template CONTENT today without that larger rewire.
+/// Super-admin DEFAULT text of a message type (key = `NotificationTemplateType`, or a platform-only email such as
+/// LOGIN_OTP). A missing row = the built-in text. A gym's own `NotificationTemplate` text wins over this.
+/// Plain text with `{{placeholders}}`: the branded email layout is added by the mail template functions.
 model EmailTemplate {
   id        String   @id @default(uuid()) @db.Uuid
   key       String   @unique @db.VarChar(80)
   subject   String   @db.VarChar(200)
-  bodyHtml  String   @map("body_html")
+  body      String
   variables Json     @default("[]")
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
@@ -3904,6 +3901,9 @@ enum NotificationTemplateType {
   CLASS_REMINDER
   CLASS_SCHEDULED_OR_CHANGED
   WE_MISS_YOU
+  INVOICE_SENT
+  PORTAL_INVITE
+  STAFF_INVITE
 
   @@map("notification_template_type")
 }
@@ -3936,8 +3936,9 @@ model NotificationTemplate {
   tenantId      String                      @map("tenant_id") @db.Uuid
   type          NotificationTemplateType
   channels      TenantNotificationChannel[]
-  titleTemplate String                      @map("title_template") @db.VarChar(200)
-  bodyTemplate  String                      @map("body_template")
+  /// Null title AND body = follow the platform default (the gym only changed channels / on-off).
+  titleTemplate String?                     @map("title_template") @db.VarChar(200)
+  bodyTemplate  String?                     @map("body_template")
   isActive      Boolean                     @default(true) @map("is_active")
   createdAt     DateTime                    @default(now()) @map("created_at")
   updatedAt     DateTime                    @updatedAt @map("updated_at")
@@ -3946,6 +3947,45 @@ model NotificationTemplate {
 
   @@unique([tenantId, type])
   @@map("notification_templates")
+}
+
+enum TenantWhatsAppTemplateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  /// Withdrawn / dismissed by the gym, or superseded by a newer request before review.
+  CANCELLED
+  /// Was approved and in use; a newer approval, a reset by the gym or a revoke by the platform ended it.
+  REPLACED
+
+  @@map("tenant_whatsapp_template_status")
+}
+
+/// A gym's own WhatsApp wording for one message type (`eventKey` = `WHATSAPP_EVENTS` key). Every submission is a row;
+/// the super admin creates it in Meta and approves it here. At most one PENDING and one APPROVED row per gym + event
+/// (partial unique indexes in the migration). No APPROVED row = the platform default template is sent.
+model TenantWhatsAppTemplate {
+  id           String                       @id @default(uuid()) @db.Uuid
+  tenantId     String                       @map("tenant_id") @db.Uuid
+  eventKey     String                       @map("event_key") @db.VarChar(40)
+  bodyText     String                       @map("body_text")
+  status       TenantWhatsAppTemplateStatus @default(PENDING)
+  templateName String?                      @map("template_name") @db.VarChar(512)
+  languageCode String?                      @map("language_code") @db.VarChar(10)
+  /// The template has an image header in Meta, filled with the gym's logo on every send.
+  logoHeader   Boolean                      @default(true) @map("logo_header")
+  reviewNote   String?                      @map("review_note") @db.VarChar(500)
+  submittedBy  String?                      @map("submitted_by") @db.Uuid
+  reviewedBy   String?                      @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime?                    @map("reviewed_at")
+  createdAt    DateTime                     @default(now()) @map("created_at")
+  updatedAt    DateTime                     @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, eventKey, status])
+  @@index([status, createdAt])
+  @@map("tenant_whatsapp_templates")
 }
 
 /// Super-admin-set ceiling per tenant for the 3 paid send channels —

@@ -199,7 +199,7 @@ export async function sweepInvoiceDueSoon(): Promise<SweepResult> {
       subjectId: inv.id,
       offsetKey: String(offset),
       vars: { invoiceNumber: inv.invoiceNumber, dueDate: formatDay(inv.dueDate), amountDue: formatRupees(amount), daysLeft: String(daysLeft) },
-      richEmail: (branding) => paymentDueReminderEmail(branding, inv.member.firstName, inv.invoiceNumber, formatMoney(amount, '₹'), dayString(inv.dueDate), inv.items[0]?.description ?? null),
+      richEmail: (branding, copy) => paymentDueReminderEmail(branding, inv.member.firstName, inv.invoiceNumber, formatMoney(amount, '₹'), dayString(inv.dueDate), inv.items[0]?.description ?? null, copy),
     }));
   }
   return result;
@@ -247,7 +247,7 @@ export async function sweepPaymentOverdue(): Promise<SweepResult> {
       subjectId: inv.id,
       offsetKey: String(offset),
       vars: { invoiceNumber: inv.invoiceNumber, dueDate: formatDay(inv.dueDate), amountDue: formatRupees(amount) },
-      richEmail: (branding) => paymentOverdueReminderEmail(branding, inv.member.firstName, inv.invoiceNumber, formatMoney(amount, '₹'), dayString(inv.dueDate), inv.items[0]?.description ?? null),
+      richEmail: (branding, copy) => paymentOverdueReminderEmail(branding, inv.member.firstName, inv.invoiceNumber, formatMoney(amount, '₹'), dayString(inv.dueDate), inv.items[0]?.description ?? null, copy),
     }));
   }
   return result;

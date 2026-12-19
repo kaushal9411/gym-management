@@ -522,7 +522,7 @@ const ADMIN_PERMISSIONS: Array<{ key: string; description: string }> = [
   { key: 'settings:manage', description: 'Manage system settings (SMTP, gateways, storage, maintenance mode)' },
   { key: 'audit:read', description: 'View admin audit logs' },
   { key: 'admins:manage', description: 'Manage admin users, roles, and permissions' },
-  { key: 'templates:manage', description: 'Manage email/SMS template content' },
+  { key: 'templates:manage', description: 'Manage SMS template content' },
   { key: 'reference-data:manage', description: 'Manage countries, currencies, and tax rules' },
   { key: 'scheduler:view', description: 'View scheduled jobs, execution history, and queue status' },
   { key: 'scheduler:manage', description: 'Resume/cancel jobs and manage queues (clear backlog)' },

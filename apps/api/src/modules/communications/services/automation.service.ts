@@ -127,7 +127,7 @@ export class AutomationService {
     let body = rule.bodyOverride;
     if ((title === null || body === null) && rule.def.legacyTemplate) {
       const template = await notificationTemplateService.getEffective(this.tenantId, rule.def.legacyTemplate);
-      if (template.isCustomized) {
+      if (template.textSource !== 'BUILT_IN') {
         title = title ?? template.titleTemplate;
         body = body ?? template.bodyTemplate;
       }

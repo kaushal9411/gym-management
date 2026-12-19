@@ -2,7 +2,8 @@ import { env } from '../../../config/env';
 import { logger } from '../../../core/logging/logger';
 import { decryptSecret } from '../../../core/security/encryption.util';
 import { prisma } from '../../../infrastructure/database/prisma';
-import { readTemplateMappings, type WhatsAppTemplateMapping } from '../utils/whatsapp-template.util';
+import { getTenantScopedClient } from '../../../infrastructure/database/tenant-scoped-client';
+import { readTemplateMappings, templateTextParams, type WhatsAppTemplateMapping } from '../utils/whatsapp-template.util';
 
 /** Used when neither the saved row nor `META_WA_GRAPH_VERSION` names one. Configurable — never hard-coded at call sites. */
 export const DEFAULT_GRAPH_API_VERSION = 'v25.0';
@@ -103,8 +104,15 @@ export async function isWhatsAppConfigured(): Promise<boolean> {
   return isConfigComplete(await resolveWhatsAppConfig());
 }
 
-/** The mapping for one event key, or null (=> the WhatsApp copy is skipped, never sent as free text). */
-export async function findWhatsAppTemplate(eventKey: string): Promise<WhatsAppTemplateMapping | null> {
+/**
+ * The template to send for one gym + event: the gym's own approved wording, else the platform default, else null
+ * (=> the WhatsApp copy is skipped, never sent as free text). A request still waiting for approval changes nothing.
+ */
+export async function findWhatsAppTemplate(tenantId: string, eventKey: string): Promise<WhatsAppTemplateMapping | null> {
+  const own = await getTenantScopedClient(tenantId).tenantWhatsAppTemplate.findFirst({ where: { tenantId, eventKey, status: 'APPROVED' } });
+  if (own?.templateName && own.languageCode) {
+    return { eventKey, templateName: own.templateName, languageCode: own.languageCode, bodyParams: templateTextParams(own.bodyText), headerParams: [], logoHeader: own.logoHeader, bodyText: own.bodyText };
+  }
   const config = await resolveWhatsAppConfig();
   return config.templates.find((t) => t.eventKey === eventKey) ?? null;
 }

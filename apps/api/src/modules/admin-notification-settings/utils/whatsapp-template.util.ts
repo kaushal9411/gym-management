@@ -8,6 +8,10 @@ export interface WhatsAppTemplateMapping {
   bodyParams: string[];
   /** Variable names filling a TEXT header's `{{1}}` (Meta allows at most one). */
   headerParams: string[];
+  /** The template has an IMAGE header in Meta: the gym's logo is sent in it. */
+  logoHeader?: boolean;
+  /** The wording with named placeholders, shown to gyms. Absent on mappings saved before it existed. */
+  bodyText?: string | null;
 }
 
 /** What the WhatsApp queue job carries — fully resolved, so the worker never needs the mapping again. */
@@ -16,6 +20,10 @@ export interface ResolvedWhatsAppTemplate {
   languageCode: string;
   bodyParams: string[];
   headerParams: string[];
+  /** Link for an IMAGE header - the gym's logo. */
+  headerImageUrl?: string;
+  /** Authentication templates only: the code, repeated as the "Copy code" button's parameter. */
+  otpCode?: string;
 }
 
 /** Meta's body parameter limit is 1024 characters for the whole body; keep each value well inside it. */
@@ -50,7 +58,7 @@ export function readTemplateMappings(value: unknown): WhatsAppTemplateMapping[] 
     const r = item as Record<string, unknown>;
     if (typeof r.eventKey !== 'string' || typeof r.templateName !== 'string' || typeof r.languageCode !== 'string') continue;
     const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-    out.push({ eventKey: r.eventKey, templateName: r.templateName, languageCode: r.languageCode, bodyParams: strings(r.bodyParams), headerParams: strings(r.headerParams) });
+    out.push({ eventKey: r.eventKey, templateName: r.templateName, languageCode: r.languageCode, bodyParams: strings(r.bodyParams), headerParams: strings(r.headerParams), ...(r.logoHeader === true ? { logoHeader: true } : {}), ...(typeof r.bodyText === 'string' && r.bodyText ? { bodyText: r.bodyText } : {}) });
   }
   return out;
 }
@@ -72,4 +80,43 @@ export function toWhatsAppNumber(phone: string): string | null {
 export function maskPhoneDigits(phone: string): string {
   const d = phone.replace(/\D/g, '');
   return d.length <= 4 ? '****' : `${'*'.repeat(d.length - 4)}${d.slice(-4)}`;
+}
+
+const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
+export const MAX_TEMPLATE_TEXT = 900;
+const MAX_TEMPLATE_VARS = 10;
+
+/** Placeholder names in order of appearance, repeats included — exactly Meta's {{1}}, {{2}}, ... */
+export function templateTextParams(text: string): string[] {
+  return [...text.matchAll(PLACEHOLDER)].map((m) => m[1]!);
+}
+
+/** The text in the form Meta's template editor wants: named placeholders become {{1}}, {{2}}, ... */
+export function toMetaBody(text: string): string {
+  let n = 0;
+  return text.replace(PLACEHOLDER, () => `{{${(n += 1)}}}`);
+}
+
+/** Everything Meta would reject (or that would make the message useless) in friendly words. Empty = fine. Pure. */
+export function templateTextIssues(text: string, allowed: readonly string[], required: readonly string[]): string[] {
+  const issues: string[] = [];
+  const params = templateTextParams(text);
+  const token = (name: string) => `{{${name}}}`;
+  const unknown = [...new Set(params.filter((p) => !allowed.includes(p)))];
+  if (unknown.length) issues.push(`${unknown.map(token).join(', ')} cannot be used in this message.`);
+  if (/\{\{|\}\}/.test(text.replace(PLACEHOLDER, ''))) issues.push('A placeholder is incomplete: write it as {{name}}.');
+  const missing = required.filter((r) => !params.includes(r));
+  if (missing.length) issues.push(`The message must include ${missing.map(token).join(' and ')}.`);
+  if (text.length < 10) issues.push('The message is too short.');
+  if (text.length > MAX_TEMPLATE_TEXT) issues.push(`The message can have at most ${MAX_TEMPLATE_TEXT} characters.`);
+  if (params.length > MAX_TEMPLATE_VARS) issues.push(`Use at most ${MAX_TEMPLATE_VARS} placeholders.`);
+  if (/^\s*\{\{/.test(text) || /\}\}\s*$/.test(text)) issues.push('WhatsApp does not allow a message to start or end with a placeholder. Add some words there.');
+  if (/\}\}\s*\{\{/.test(text)) issues.push('Put some words between two placeholders.');
+  if (/\t|\n{3,}| {5,}/.test(text)) issues.push('Remove tabs, extra spaces and extra blank lines.');
+  return issues;
+}
+
+/** Line endings and outer whitespace normalised; everything else is the author's. */
+export function normaliseTemplateText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').trim();
 }

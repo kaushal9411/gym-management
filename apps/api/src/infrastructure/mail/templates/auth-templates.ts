@@ -15,6 +15,8 @@ import {
   stepList,
   strong,
   toneAccent,
+  textBlock,
+  type EmailCopy,
   type EmailBranding,
   type HeroTone,
 } from './base-layout';
@@ -79,12 +81,12 @@ export function verifyEmailEmail(branding: EmailBranding, name: string, verifyUr
   };
 }
 
-export function passwordResetEmail(branding: EmailBranding, name: string, resetUrl: string, opts?: { byAdmin?: boolean }) {
+export function passwordResetEmail(branding: EmailBranding, name: string, resetUrl: string, opts?: { byAdmin?: boolean }, copy?: EmailCopy) {
   const lead = opts?.byAdmin
     ? `a ${escapeHtml(branding.platformName ?? 'FitCloud')} administrator started a password reset for your ${strong(branding.tenantName)} account. Choose a new password using the button below.`
     : `we received a request to reset the password for your ${strong(branding.tenantName)} account. Click below to choose a new one.`;
   return {
-    subject: 'Reset your password',
+    subject: copy?.subject ?? 'Reset your password',
     html: renderEmailLayout(
       branding,
       {
@@ -96,7 +98,7 @@ export function passwordResetEmail(branding: EmailBranding, name: string, resetU
         preheader: 'Reset your password — this link expires in 30 minutes.',
         footerHint: 'security',
       },
-      `${paragraph(`${hi(name)} ${lead}`)}
+      `${paragraph(copy ? textBlock(copy.message) : `${hi(name)} ${lead}`)}
        ${actionButton(resetUrl, 'Reset password', branding.primaryColor)}
        ${secondaryLink(resetUrl, 'Or paste this link into your browser')}
        ${alertBox('warning', 'Didn’t request this?', 'Ignore this email — your password stays exactly as it is. If you keep getting these, tell your gym owner.')}
@@ -135,9 +137,9 @@ export function passwordChangedEmail(branding: EmailBranding, name: string) {
   };
 }
 
-export function otpCodeEmail(branding: EmailBranding, name: string, code: string, expiresInMinutes: number) {
+export function otpCodeEmail(branding: EmailBranding, name: string, code: string, expiresInMinutes: number, copy?: EmailCopy) {
   return {
-    subject: `Your verification code: ${code}`,
+    subject: copy?.subject ?? `Your verification code: ${code}`,
     html: renderEmailLayout(
       branding,
       {
@@ -148,7 +150,7 @@ export function otpCodeEmail(branding: EmailBranding, name: string, code: string
         preheader: `Your verification code is ${code}.`,
         footerHint: 'security',
       },
-      `${paragraph(`${hi(name)} enter this code to continue with ${strong(branding.tenantName)}:`)}
+      `${paragraph(copy ? textBlock(copy.message) : `${hi(name)} enter this code to continue with ${strong(branding.tenantName)}:`)}
        ${codeBlock(code, branding.primaryColor)}
        <p class="fc-muted" style="margin:0 0 16px;text-align:center;font-size:13.5px;color:#667085;">Expires in <strong>${escapeHtml(expiresInMinutes)} minutes</strong> &middot; can be used once.</p>
        ${detailTable(detailRow('', 'Sent to', escapeHtml(name)) + detailRow('', 'For', escapeHtml(branding.tenantName)) + detailRow('', 'Valid for', `${escapeHtml(expiresInMinutes)} minutes`))}
@@ -160,9 +162,9 @@ export function otpCodeEmail(branding: EmailBranding, name: string, code: string
   };
 }
 
-export function invitationEmail(branding: EmailBranding, inviterName: string, roleLabel: string, acceptUrl: string) {
+export function invitationEmail(branding: EmailBranding, inviterName: string, roleLabel: string, acceptUrl: string, copy?: EmailCopy) {
   return {
-    subject: `You're invited to join ${branding.tenantName}`,
+    subject: copy?.subject ?? `You're invited to join ${branding.tenantName}`,
     html: renderEmailLayout(
       branding,
       {
@@ -172,7 +174,7 @@ export function invitationEmail(branding: EmailBranding, inviterName: string, ro
         categoryLabel: 'Team Invite',
         preheader: `${inviterName} invited you to join ${branding.tenantName} as ${roleLabel}.`,
       },
-      `${paragraph(`${strong(inviterName)} invited you to join ${strong(branding.tenantName)} on ${escapeHtml(branding.platformName ?? 'FitCloud')}. Accept to set your password and sign in.`)}
+      `${paragraph(copy ? textBlock(copy.message) : `${strong(inviterName)} invited you to join ${strong(branding.tenantName)} on ${escapeHtml(branding.platformName ?? 'FitCloud')}. Accept to set your password and sign in.`)}
        ${detailTable(
          detailRow('🏢', 'Gym', escapeHtml(branding.tenantName)) +
            detailRow('🪪', 'Your role', escapeHtml(roleLabel), { emphasize: true, color: toneAccent(branding) }) +
@@ -196,9 +198,9 @@ export function invitationEmail(branding: EmailBranding, inviterName: string, ro
 }
 
 /** Member self-service portal activation invite — member-facing copy, distinct from the staff `invitationEmail`. */
-export function memberPortalInviteEmail(branding: EmailBranding, memberName: string, acceptUrl: string) {
+export function memberPortalInviteEmail(branding: EmailBranding, memberName: string, acceptUrl: string, copy?: EmailCopy) {
   return {
-    subject: `Activate your ${branding.tenantName} member portal`,
+    subject: copy?.subject ?? `Activate your ${branding.tenantName} member portal`,
     html: renderEmailLayout(
       branding,
       {
@@ -208,7 +210,7 @@ export function memberPortalInviteEmail(branding: EmailBranding, memberName: str
         categoryLabel: 'Member Portal',
         preheader: `${branding.tenantName} enabled your member portal access — activate it now.`,
       },
-      `${paragraph(`${hi(memberName)} ${strong(branding.tenantName)} has enabled portal access for you. Set a password to get started.`)}
+      `${paragraph(copy ? textBlock(copy.message) : `${hi(memberName)} ${strong(branding.tenantName)} has enabled portal access for you. Set a password to get started.`)}
        ${actionButton(acceptUrl, 'Activate my account', branding.primaryColor)}
        ${secondaryLink(acceptUrl, 'Or paste this link into your browser')}
        ${sectionTitle('What you can do')}

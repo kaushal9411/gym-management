@@ -4,6 +4,7 @@ import { logger } from '../../../core/logging/logger';
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
 import { buildInvitationEmail } from '../../authentication/events/auth-email.listeners';
 import { sendGatedEmail } from '../../tenant-notifications/services/channel-gate.service';
+import { notificationTemplateService } from '../../tenant-notifications/services/notification-template.service';
 import { tenantService } from '../../tenants/service/tenant.service';
 import { InvitationEvents } from '../services/invitation.service';
 
@@ -19,7 +20,8 @@ export function registerInvitationEmailListeners(): void {
       }
       const branding = await loadEmailBranding(payload.tenantId);
       const acceptUrl = `http://${tenant.slug}.${env.platformDomain}/invitation/${payload.token}`;
-      const template = buildInvitationEmail(branding, payload.inviterName, payload.roleLabel, acceptUrl);
+      const copy = await notificationTemplateService.emailCopy(payload.tenantId, 'STAFF_INVITE', { inviterName: payload.inviterName, roleName: payload.roleLabel, gymName: branding.tenantName });
+      const template = buildInvitationEmail(branding, payload.inviterName, payload.roleLabel, acceptUrl, copy);
       await sendGatedEmail(payload.tenantId, { to: payload.email, subject: template.subject, html: template.html });
     },
   );

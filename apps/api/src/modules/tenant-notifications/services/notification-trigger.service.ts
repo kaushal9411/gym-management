@@ -1,7 +1,7 @@
 import { cache } from '../../../infrastructure/cache/redis';
 import { prisma } from '../../../infrastructure/database/prisma';
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
-import type { EmailBranding } from '../../../infrastructure/mail/templates/base-layout';
+import type { EmailBranding, EmailCopy } from '../../../infrastructure/mail/templates/base-layout';
 import { memberPaymentReceiptEmail } from '../../../infrastructure/mail/templates/member-templates';
 import { tenantNotificationEmail } from '../../../infrastructure/mail/templates/notification-templates';
 import { enqueueEmail } from '../../../infrastructure/queue/email.queue';
@@ -9,11 +9,12 @@ import { enqueueSms } from '../../../infrastructure/queue/sms.queue';
 import { enqueueWhatsApp } from '../../../infrastructure/queue/whatsapp.queue';
 import { toE164 } from '../../../infrastructure/sms/phone.util';
 import { NO_WHATSAPP_TEMPLATE_MESSAGE, prepareWhatsAppTemplate } from '../../communications/services/channel-sender.service';
+import { singleLine } from '../../communications/utils/placeholder.util';
 import { decryptMemberField } from '../../members/utils/member-pii.util';
 import { renderTemplate } from '../constants/default-templates';
 import { recordNotificationDelivery } from '../repositories/notification-delivery-log.repository';
 
-import { checkAndConsumeChannelQuota, type GatedChannel } from './channel-gate.service';
+import { checkAndConsumeChannelQuota, isChannelSwitchedOn, type GatedChannel } from './channel-gate.service';
 import { notificationTemplateService } from './notification-template.service';
 import { tenantNotificationService } from './tenant-notification.service';
 
@@ -47,19 +48,21 @@ export const welcomeSentCacheKey = (memberId: string): string => `welcome-sent:$
 async function fireTemplated(
   tenantId: string,
   type: Parameters<typeof notificationTemplateService.getEffective>[1],
-  vars: Record<string, string>,
+  eventVars: Record<string, string>,
   opts: {
     category: Parameters<typeof tenantNotificationService.notifyTenant>[1];
     recipientEmail?: string | null;
     /** The member this event is actually about, if any — drives the PUSH channel's target. Distinct from `recipientEmail`: not every caller has both today, and email is nullable/not a reliable key to resolve a member from. */
     recipientMemberId?: string | null;
-    /** When provided and the EMAIL channel is active, replaces the generic title/body wrapper with a fully-detailed template (e.g. a payment receipt) — the IN_APP feed still uses the tenant's own customizable title/body text either way. */
-    richEmail?: (branding: EmailBranding) => { subject: string; html: string };
+    /** When provided and the EMAIL channel is active, replaces the generic title/body wrapper with a fully-detailed template (e.g. a payment receipt) — it gets `copy` (subject + opening text) when the gym or the super admin reworded this message. */
+    richEmail?: (branding: EmailBranding, copy?: EmailCopy) => { subject: string; html: string };
   },
 ): Promise<void> {
   const template = await notificationTemplateService.getEffective(tenantId, type);
   if (!template.isActive) return;
 
+  const gymName = eventVars.tenantName ?? (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }))?.name ?? '';
+  const vars = { ...eventVars, gymName, tenantName: gymName };
   const title = renderTemplate(template.titleTemplate, vars);
   const body = renderTemplate(template.bodyTemplate, vars);
 
@@ -70,7 +73,7 @@ async function fireTemplated(
     const gate = await checkAndConsumeChannelQuota(tenantId, 'EMAIL');
     if (gate.allowed) {
       const branding = await loadEmailBranding(tenantId);
-      const mail = opts.richEmail ? opts.richEmail(branding) : tenantNotificationEmail(branding, title, body);
+      const mail = opts.richEmail ? opts.richEmail(branding, template.textSource === 'BUILT_IN' ? undefined : { subject: singleLine(title), message: body }) : tenantNotificationEmail(branding, title, body);
       await enqueueEmail({ to: opts.recipientEmail, subject: mail.subject, html: mail.html, notificationTenantId: tenantId });
     } else {
       await recordSkipped(tenantId, 'EMAIL', opts.recipientEmail, title, body, gate.reason!);
@@ -90,13 +93,14 @@ async function fireTemplated(
       }
     }
   }
-  if (template.channels.includes('WHATSAPP') && opts.recipientMemberId) {
+  // WhatsApp is a built-in default wherever email is: stay silent for gyms that never turned it on (no "disabled" log rows).
+  const whatsappWanted = template.channels.includes('WHATSAPP') && (template.isCustomized || (await isChannelSwitchedOn(tenantId, 'WHATSAPP')));
+  if (whatsappWanted && opts.recipientMemberId) {
     const phone = await resolveMemberPhone(tenantId, opts.recipientMemberId);
     if (phone) {
       // Meta only delivers business-initiated WhatsApp as an approved template: look up the super admin's mapping for this
       // event first — unmapped = skipped with a recorded reason (and no quota consumed), never sent as free text.
-      const gymName = vars.tenantName ?? (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }))?.name ?? '';
-      const waTemplate = await prepareWhatsAppTemplate({ eventKey: type, vars: { ...vars, gymName, title, message: body } });
+      const waTemplate = await prepareWhatsAppTemplate(tenantId, { eventKey: type, vars: { ...vars, title, message: body } });
       const gate = waTemplate ? await checkAndConsumeChannelQuota(tenantId, 'WHATSAPP') : null;
       if (!waTemplate) {
         await recordNotificationDelivery({ tenantId, channel: 'WHATSAPP', recipient: toE164(phone), content: `${title}\n${body}`, status: 'SKIPPED_DISABLED', errorMessage: NO_WHATSAPP_TEMPLATE_MESSAGE });
@@ -233,12 +237,8 @@ export async function notifyPaymentReceived(
       recipientEmail: params.memberEmail,
       recipientMemberId: params.memberId,
       richEmail: params.receipt
-        ? (branding) =>
-            memberPaymentReceiptEmail(branding, {
-              memberName: params.memberName,
-              paymentNumber: params.paymentNumber,
-              ...params.receipt!,
-            })
+        ? (branding, copy) =>
+            memberPaymentReceiptEmail(branding, { memberName: params.memberName, paymentNumber: params.paymentNumber, ...params.receipt! }, copy)
         : undefined,
     },
   );

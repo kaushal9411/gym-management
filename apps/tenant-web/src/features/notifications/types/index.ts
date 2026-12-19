@@ -63,7 +63,13 @@ export type NotificationTemplateType =
   | 'INVOICE_DUE_SOON'
   | 'CLASS_REMINDER'
   | 'CLASS_SCHEDULED_OR_CHANGED'
-  | 'WE_MISS_YOU';
+  | 'WE_MISS_YOU'
+  | 'INVOICE_SENT'
+  | 'PORTAL_INVITE'
+  | 'STAFF_INVITE';
+
+/** Whose wording is in use: the gym's own, the platform admin's default, or the built-in fallback. */
+export type TemplateTextSource = 'GYM' | 'PLATFORM' | 'BUILT_IN';
 
 export interface NotificationTemplate {
   type: NotificationTemplateType;
@@ -74,6 +80,14 @@ export interface NotificationTemplate {
   bodyTemplate: string;
   isActive: boolean;
   isCustomized: boolean;
+  textSource: TemplateTextSource;
+  /** Text that applies if the gym resets this template. */
+  defaultTitle: string;
+  defaultBody: string;
+  /** Placeholder names allowed in the title and body. */
+  variables: string[];
+  /** Only the text can change: no on/off switch, no channel choice. */
+  alwaysOn: boolean;
 }
 
 export interface UpdateNotificationTemplateInput {
@@ -81,6 +95,43 @@ export interface UpdateNotificationTemplateInput {
   titleTemplate: string;
   bodyTemplate: string;
   isActive: boolean;
+}
+
+export interface WhatsAppTemplateVariable {
+  name: string;
+  sample: string;
+}
+
+export interface WhatsAppTemplateRequest {
+  id: string;
+  status: 'PENDING' | 'REJECTED';
+  bodyText: string;
+  submittedAt: string;
+  reviewNote: string | null;
+}
+
+export interface WhatsAppTemplateItem {
+  eventKey: string;
+  label: string;
+  group: 'event' | 'automation' | 'campaign';
+  variables: WhatsAppTemplateVariable[];
+  requiredVariables: string[];
+  defaultText: string;
+  currentText: string | null;
+  /** NONE = the platform has no approved template yet, so nothing is sent. */
+  currentSource: 'GYM' | 'PLATFORM' | 'NONE';
+  approvedAt: string | null;
+  request: WhatsAppTemplateRequest | null;
+}
+
+export interface WhatsAppTemplateList {
+  channelEnabled: boolean;
+  channelReason: string | null;
+  /** GYM = the gym's own switch (Gym Settings); PLATFORM = only FitCloud can turn it on. */
+  channelOffBy: 'PLATFORM' | 'GYM' | null;
+  hasLogo: boolean;
+  hasPhone: boolean;
+  items: WhatsAppTemplateItem[];
 }
 
 export type MessageLogChannel = 'EMAIL' | 'SMS' | 'WHATSAPP';

@@ -83,6 +83,15 @@ describe('email templates', () => {
     expect(clean.welcome!.html).not.toContain('border-radius:20px');
   });
 
+  it('every gym email shows logo, name, phone, email and address exactly once', () => {
+    const gym = build({ tenantName: 'Iron House', logoUrl: 'https://cdn.test/iron.png', supportPhone: '98765 43210', supportEmail: 'hi@iron.test', address: 'MG Road, Lucknow' }, 'Rohan');
+    for (const [key, { html }] of Object.entries(gym)) {
+      if (key === 'announce' || key === 'contact') continue; // sent by the platform itself
+      for (const part of ['src="https://cdn.test/iron.png"', 'tel:9876543210', 'mailto:hi@iron.test', 'MG Road, Lucknow']) expect(html.split(part).length - 1, key + ' ' + part).toBe(1);
+      expect(html).toContain('Iron House');
+    }
+  });
+
   it('helpers', () => {
     expect(escapeHtml(`<a href="x">&'`)).toBe('&#60;a href=&#34;x&#34;&#62;&#38;&#39;');
     expect(safeUrl('javascript:alert(1)')).toBe('#');

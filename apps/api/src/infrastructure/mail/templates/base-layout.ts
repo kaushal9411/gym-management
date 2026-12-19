@@ -16,10 +16,11 @@ export interface EmailBranding {
   /** Any CSS colour string the tenant stored (#hex, rgb(), oklch()). Unparseable values fall back to the default indigo. */
   primaryColor?: string;
   logoUrl?: string;
-  /** Optional support address shown in the footer (only pass real data). */
+  /** Optional contact details shown at the end of every email (only pass real data). */
   supportEmail?: string;
-  /** Optional support phone shown in the sign-off (only pass real data). */
   supportPhone?: string;
+  /** Optional postal address, one line, shown in the footer. */
+  address?: string;
   /** Platform-originated mail (the SaaS itself) rather than a gym's mail. */
   isPlatform?: boolean;
   /** The super-admin-configured platform/app name — set by `loadEmailBranding`/`getPlatformBranding` on every branding object, tenant or not. Falls back to "FitCloud" wherever absent (e.g. hand-built branding in a test). */
@@ -52,6 +53,12 @@ export function escapeHtml(value: unknown): string {
 export function safeUrl(url: string): string {
   const trimmed = String(url ?? '').trim();
   return /^(https?:\/\/|mailto:)/i.test(trimmed) ? escapeHtml(trimmed) : '#';
+}
+
+/** Super-admin / gym wording that replaces a detailed email's own subject and opening paragraph (details and buttons stay). */
+export interface EmailCopy {
+  subject: string;
+  message: string;
 }
 
 /** Escapes plain text and preserves line breaks. */
@@ -145,8 +152,8 @@ const MONO = "'SF Mono',Consolas,Menlo,monospace";
 const RULE = '#e3e5ea';
 
 /**
- * Plain, letter-style shell: white page, left-aligned 600px column, small logo + tenant name, thin accent rule,
- * title, body, sign-off area (via `signature()`), muted footer. No cards, gradients or medallions.
+ * Plain, letter-style shell: white page, left-aligned 600px column, logo + tenant name, thin accent rule,
+ * title, body, sign-off area (via `signature()`), the gym's contact details, muted footer. No cards, gradients or medallions.
  * `hero.icon`/`tone` are accepted for API compatibility; tone only tints the thin top rule.
  */
 export function renderEmailLayout(branding: EmailBranding, hero: HeroOptions, bodyHtml: string): string {
@@ -155,7 +162,7 @@ export function renderEmailLayout(branding: EmailBranding, hero: HeroOptions, bo
   const isPlatform = branding.isPlatform || branding.tenantName === 'FitCloud';
 
   const logo = branding.logoUrl
-    ? `<img src="${safeUrl(branding.logoUrl)}" alt="${name}" height="28" style="height:28px;max-width:140px;display:block;border:0;" />`
+    ? `<img src="${safeUrl(branding.logoUrl)}" alt="${name}" height="40" style="height:40px;max-width:160px;display:block;border:0;" />`
     : '';
   const preheader = hero.preheader
     ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;">${escapeHtml(hero.preheader.slice(0, 140))}${'&#847;&zwnj;&nbsp;'.repeat(30)}</div>`
@@ -168,9 +175,6 @@ export function renderEmailLayout(branding: EmailBranding, hero: HeroOptions, bo
         : hero.footerHint === 'none'
           ? ''
           : `If you weren't expecting this email, you can safely ignore it.`;
-  const support = branding.supportEmail
-    ? ` Questions? <a href="mailto:${escapeHtml(branding.supportEmail)}" style="color:#5f6676;">${escapeHtml(branding.supportEmail)}</a>`
-    : '';
   const platformName = branding.platformName ?? 'FitCloud';
   const sentBy = isPlatform ? `${escapeHtml(platformName)} &middot; gym management platform` : `${name} &middot; Sent via ${escapeHtml(platformName)}`;
 
@@ -215,10 +219,12 @@ ${preheader}
   <h1 class="fc-strong" style="margin:0 0 ${hero.subtitle ? '4' : '18'}px;font-size:21px;line-height:1.3;font-weight:700;color:#14151f;">${escapeHtml(hero.title)}</h1>
   ${hero.subtitle ? `<p class="fc-muted" style="margin:0 0 18px;font-size:14px;color:#667085;">${escapeHtml(hero.subtitle)}</p>` : ''}
   ${bodyHtml}
+  ${contactLine(branding)}
 </td></tr>
 <tr><td class="fc-muted fc-border" style="padding:20px 0 0;border-top:1px solid ${RULE};font-family:${FONT};font-size:12px;line-height:1.6;color:#667085;">
   <div>${sentBy}</div>
-  ${hint || support ? `<div style="margin-top:4px;">${hint}${support}</div>` : ''}
+  ${branding.address ? `<div>${escapeHtml(branding.address)}</div>` : ''}
+  ${hint ? `<div style="margin-top:4px;">${hint}</div>` : ''}
 </td></tr>
 </table>
 </td></tr>
@@ -359,18 +365,23 @@ export function linkList(items: Array<{ label: string; url: string; description?
   return `<ul class="fc-text" style="margin:8px 0 14px;padding-left:20px;font-size:14.5px;line-height:1.6;color:#2b2f3b;">${rows}</ul>`;
 }
 
-/** Help line + sign-off: "Need help?" with the gym's real contact details when known, then "Regards, <Tenant> Team". */
+/** "Need help?" with the real phone number and email when known. The layout adds it to EVERY email, below the body. */
+function contactLine(branding: EmailBranding): string {
+  const isPlatform = branding.isPlatform || branding.tenantName === 'FitCloud';
+  const contacts = [
+    branding.supportPhone ? `<a href="tel:${escapeHtml(branding.supportPhone.replace(/[^\d+]/g, ''))}" class="fc-accent" style="color:#4f46e5;">${escapeHtml(branding.supportPhone)}</a>` : '',
+    branding.supportEmail ? `<a href="mailto:${escapeHtml(branding.supportEmail)}" class="fc-accent" style="color:#4f46e5;">${escapeHtml(branding.supportEmail)}</a>` : '',
+  ].filter(Boolean);
+  return contacts.length
+    ? `<p class="fc-text" style="margin:18px 0;font-size:14px;line-height:1.6;color:#2b2f3b;"><strong class="fc-strong" style="color:#14151f;">Need help?</strong> Contact ${isPlatform ? `${escapeHtml(branding.platformName ?? 'FitCloud')} support` : escapeHtml(branding.tenantName)} at ${contacts.join(' or ')}.</p>`
+    : '';
+}
+
+/** Sign-off: "Regards, <Tenant> Team". */
 export function signature(branding: EmailBranding, line = 'Regards,'): string {
   const isPlatform = branding.isPlatform || branding.tenantName === 'FitCloud';
   const platformName = branding.platformName ?? 'FitCloud';
-  const contacts = [
-    branding.supportEmail ? `<a href="mailto:${escapeHtml(branding.supportEmail)}" class="fc-accent" style="color:#4f46e5;">${escapeHtml(branding.supportEmail)}</a>` : '',
-    branding.supportPhone ? escapeHtml(branding.supportPhone) : '',
-  ].filter(Boolean);
-  const help = contacts.length
-    ? `<p class="fc-text" style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#2b2f3b;"><strong class="fc-strong" style="color:#14151f;">Need help?</strong> Contact ${isPlatform ? `${escapeHtml(platformName)} support` : escapeHtml(branding.tenantName)} at ${contacts.join(' or ')}.</p>`
-    : '';
-  return `${help}<p class="fc-text" style="margin:18px 0 4px;font-size:15px;line-height:1.6;color:#2b2f3b;">${escapeHtml(line)}<br/>${isPlatform ? `The ${escapeHtml(platformName)} Team` : `${escapeHtml(branding.tenantName)} Team`}</p>`;
+  return `<p class="fc-text" style="margin:18px 0 4px;font-size:15px;line-height:1.6;color:#2b2f3b;">${escapeHtml(line)}<br/>${isPlatform ? `The ${escapeHtml(platformName)} Team` : `${escapeHtml(branding.tenantName)} Team`}</p>`;
 }
 
 /** Currency amount with the tenant's own symbol and en-IN digit grouping. */

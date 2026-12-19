@@ -15,6 +15,8 @@ import {
   stepList,
   strong,
   toneAccent,
+  textBlock,
+  type EmailCopy,
   type EmailBranding,
 } from './base-layout';
 
@@ -55,6 +57,7 @@ export function memberInvoiceSummaryEmail(
   dueDate: string,
   planDescription?: string | null,
   opts?: { lineItems?: InvoiceLineItem[] },
+  copy?: EmailCopy,
 ) {
   const paid = status === 'PAID';
   const overdue = status === 'OVERDUE';
@@ -62,7 +65,7 @@ export function memberInvoiceSummaryEmail(
   const tone = paid ? 'success' : overdue ? 'danger' : 'warning';
   const due = formatDate(dueDate);
   return {
-    subject: `Invoice ${invoiceNumber}`,
+    subject: copy?.subject ?? `Invoice ${invoiceNumber}`,
     html: renderEmailLayout(
       branding,
       {
@@ -74,7 +77,7 @@ export function memberInvoiceSummaryEmail(
         preheader: paid ? `Invoice ${invoiceNumber} — paid.` : `Invoice ${invoiceNumber} — due ${due}.`,
         footerHint: 'preferences',
       },
-      `${paragraph(`Hi ${escapeHtml(memberName)}, here’s your invoice from ${strong(branding.tenantName)}.`)}
+      `${paragraph(copy ? textBlock(copy.message) : `Hi ${escapeHtml(memberName)}, here’s your invoice from ${strong(branding.tenantName)}.`)}
        ${keyFacts([
          { icon: '💰', label: 'Total', value: total },
          { icon: '📌', label: 'Status', value: statusLabel, color: paid ? '#15803d' : overdue ? '#dc2626' : '#b45309' },
@@ -105,10 +108,11 @@ export function paymentDueReminderEmail(
   total: string,
   dueDate: string,
   planDescription?: string | null,
+  copy?: EmailCopy,
 ) {
   const due = formatDate(dueDate);
   return {
-    subject: `Payment reminder — invoice ${invoiceNumber}`,
+    subject: copy?.subject ?? `Payment reminder — invoice ${invoiceNumber}`,
     html: renderEmailLayout(
       branding,
       {
@@ -120,7 +124,7 @@ export function paymentDueReminderEmail(
         preheader: `Invoice ${invoiceNumber} for ${total} is due ${due}.`,
         footerHint: 'preferences',
       },
-      `${paragraph(`Hi ${escapeHtml(memberFirstName)}, a friendly heads-up that your invoice at ${strong(branding.tenantName)} is coming due.`)}
+      `${paragraph(copy ? textBlock(copy.message) : `Hi ${escapeHtml(memberFirstName)}, a friendly heads-up that your invoice at ${strong(branding.tenantName)} is coming due.`)}
        ${keyFacts([
          { icon: '💰', label: 'Amount due', value: total, color: '#b45309' },
          { icon: '📅', label: 'Due date', value: due },
@@ -146,10 +150,11 @@ export function paymentOverdueReminderEmail(
   total: string,
   dueDate: string,
   planDescription?: string | null,
+  copy?: EmailCopy,
 ) {
   const due = formatDate(dueDate);
   return {
-    subject: `Outstanding balance — invoice ${invoiceNumber}`,
+    subject: copy?.subject ?? `Outstanding balance — invoice ${invoiceNumber}`,
     html: renderEmailLayout(
       branding,
       {
@@ -161,7 +166,7 @@ export function paymentOverdueReminderEmail(
         preheader: `Invoice ${invoiceNumber} for ${total} is overdue (was due ${due}).`,
         footerHint: 'preferences',
       },
-      `${paragraph(`Hi ${escapeHtml(memberFirstName)}, your invoice at ${strong(branding.tenantName)} is now overdue. Please settle it at your earliest convenience so your membership isn’t interrupted.`)}
+      `${paragraph(copy ? textBlock(copy.message) : `Hi ${escapeHtml(memberFirstName)}, your invoice at ${strong(branding.tenantName)} is now overdue. Please settle it at your earliest convenience so your membership isn’t interrupted.`)}
        ${keyFacts([
          { icon: '💰', label: 'Outstanding', value: total, color: '#dc2626' },
          { icon: '📅', label: 'Was due', value: due },
@@ -202,6 +207,7 @@ export function memberPaymentReceiptEmail(
     membershipValidTill?: string | null;
     transactionReference?: string | null;
   },
+  copy?: EmailCopy,
 ) {
   const money = (amount: number) => formatMoney(amount, params.currencySymbol);
   const methodLabel = PAYMENT_METHOD_LABEL[params.method] ?? params.method;
@@ -222,7 +228,7 @@ export function memberPaymentReceiptEmail(
     detailRow('📌', 'Balance', fullyPaid ? statusBadge('Fully paid', 'success') : statusBadge(money(params.dueAmount), 'warning'));
 
   return {
-    subject: `Payment Receipt — ${params.paymentNumber}`,
+    subject: copy?.subject ?? `Payment Receipt — ${params.paymentNumber}`,
     html: renderEmailLayout(
       branding,
       {
@@ -234,7 +240,7 @@ export function memberPaymentReceiptEmail(
         preheader: `We received ${money(params.amountPaid)} from ${params.memberName}.`,
         footerHint: 'preferences',
       },
-      `${paragraph(`Hi ${escapeHtml(params.memberName)}, thank you! ${strong(branding.tenantName)} has successfully received your payment.`)}
+      `${paragraph(copy ? textBlock(copy.message) : `Hi ${escapeHtml(params.memberName)}, thank you! ${strong(branding.tenantName)} has successfully received your payment.`)}
        ${keyFacts([
          { icon: '💰', label: 'Paid today', value: money(params.amountPaid), color: '#15803d' },
          { icon: '📊', label: fullyPaid ? 'Status' : 'Balance due', value: fullyPaid ? 'Fully paid' : money(params.dueAmount), color: fullyPaid ? '#15803d' : '#b45309' },

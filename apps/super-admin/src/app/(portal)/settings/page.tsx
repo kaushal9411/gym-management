@@ -147,8 +147,8 @@ export default function SettingsPage() {
         <Link href="/settings/notifications" className="group flex items-center gap-3 rounded-[14px] border bg-card p-4 outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Send className="size-5" aria-hidden /></span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">Notification Providers</span>
-            <span className="block text-xs text-muted-foreground">Real SMTP and messaging credentials for every tenant&apos;s Email, SMS and WhatsApp sends.</span>
+            <span className="block text-sm font-semibold">Notifications &amp; templates</span>
+            <span className="block text-xs text-muted-foreground">Email, SMS and WhatsApp connections, default message templates and gym template requests.</span>
           </span>
           <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
         </Link>

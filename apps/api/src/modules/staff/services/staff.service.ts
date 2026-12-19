@@ -527,6 +527,7 @@ export class StaffService {
     await this.verification.createPasswordReset(this.tenantId, userId, hashToken(token), expiresAt);
     eventBus.emitEvent(StaffEvents.ActivationRequested, {
       tenantId: this.tenantId,
+      userId,
       email,
       invitedByName: invitedByRole,
       roleLabel,

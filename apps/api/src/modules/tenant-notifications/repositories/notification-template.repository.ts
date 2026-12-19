@@ -16,12 +16,16 @@ export class NotificationTemplateRepository {
   async upsert(
     tenantId: string,
     type: NotificationTemplateType,
-    input: { channels: TenantNotificationChannel[]; titleTemplate: string; bodyTemplate: string; isActive: boolean },
+    input: { channels: TenantNotificationChannel[]; titleTemplate: string | null; bodyTemplate: string | null; isActive: boolean },
   ) {
     return this.db.notificationTemplate.upsert({
       where: { tenantId_type: { tenantId, type } },
       create: { tenantId, type, ...input },
       update: input,
     });
+  }
+
+  async clearText(tenantId: string, type: NotificationTemplateType): Promise<void> {
+    await this.db.notificationTemplate.updateMany({ where: { tenantId, type }, data: { titleTemplate: null, bodyTemplate: null } });
   }
 }

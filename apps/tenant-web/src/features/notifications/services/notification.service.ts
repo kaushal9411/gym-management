@@ -11,6 +11,8 @@ import type {
   NotificationTemplateType,
   TenantNotification,
   UpdateNotificationTemplateInput,
+  WhatsAppTemplateItem,
+  WhatsAppTemplateList,
 } from '../types';
 
 interface ApiEnvelope<T> {
@@ -64,6 +66,35 @@ class NotificationService {
 
   async updateTemplate(type: NotificationTemplateType, input: UpdateNotificationTemplateInput): Promise<NotificationTemplate> {
     const res = await apiClient.patch<ApiEnvelope<NotificationTemplate>>(`/notifications/templates/${type}`, input);
+    return res.data.data;
+  }
+
+  /** Drops the gym's own text so the default applies again. */
+  async resetTemplate(type: NotificationTemplateType): Promise<NotificationTemplate> {
+    const res = await apiClient.delete<ApiEnvelope<NotificationTemplate>>(`/notifications/templates/${type}`);
+    return res.data.data;
+  }
+
+  async listWhatsAppTemplates(): Promise<WhatsAppTemplateList> {
+    const res = await apiClient.get<ApiEnvelope<WhatsAppTemplateList>>('/notifications/whatsapp-templates');
+    return res.data.data;
+  }
+
+  /** Sends new wording for approval (replaces a request that is still waiting). */
+  async submitWhatsAppTemplate(eventKey: string, bodyText: string): Promise<WhatsAppTemplateItem> {
+    const res = await apiClient.put<ApiEnvelope<WhatsAppTemplateItem>>(`/notifications/whatsapp-templates/${eventKey}`, { bodyText });
+    return res.data.data;
+  }
+
+  /** Cancels a waiting request, or dismisses a rejected one. */
+  async cancelWhatsAppRequest(eventKey: string): Promise<WhatsAppTemplateItem> {
+    const res = await apiClient.delete<ApiEnvelope<WhatsAppTemplateItem>>(`/notifications/whatsapp-templates/${eventKey}/request`);
+    return res.data.data;
+  }
+
+  /** Stops using the gym's own approved template. */
+  async resetWhatsAppTemplate(eventKey: string): Promise<WhatsAppTemplateItem> {
+    const res = await apiClient.delete<ApiEnvelope<WhatsAppTemplateItem>>(`/notifications/whatsapp-templates/${eventKey}`);
     return res.data.data;
   }
 

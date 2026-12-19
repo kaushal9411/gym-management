@@ -117,9 +117,50 @@ describe('MetaWhatsAppClient.sendTemplate', () => {
     expect(logged).not.toContain('9876543210');
   });
 
+  it('sends the logo as an image header', async () => {
+    const fetchFn = mockFetch(200, { messages: [{ id: 'wamid.L' }] });
+    await new MetaWhatsAppClient(async () => config()).sendTemplate({ to: '9876543210', templateName: 'x', languageCode: 'en', bodyParams: ['Asha'], headerImageUrl: 'https://cdn.test/logo.png' });
+    expect(JSON.parse(fetchFn.mock.calls[0]![1].body as string).template.components).toEqual([
+      { type: 'header', parameters: [{ type: 'image', image: { link: 'https://cdn.test/logo.png' } }] },
+      { type: 'body', parameters: [{ type: 'text', text: 'Asha' }] },
+    ]);
+  });
+
   it('sendText sends free text (24-hour window only)', async () => {
     const fetchFn = mockFetch(200, { messages: [{ id: 'wamid.T' }] });
     await new MetaWhatsAppClient(async () => config()).sendText({ to: '9876543210', body: 'Hi' });
     expect(JSON.parse(fetchFn.mock.calls[0]![1].body as string)).toMatchObject({ type: 'text', text: { preview_url: false, body: 'Hi' } });
+  });
+});
+
+describe('findTemplate', () => {
+  const config = { enabled: true, wabaId: '999', accessToken: 'tok', graphVersion: 'v25.0' } as never;
+  const reply = (status: number, body: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+  const body = (text: string) => [{ type: 'BODY', text }];
+
+  it('reads status and variable count of the exact name and language', async () => {
+    reply(200, {
+      data: [
+        { name: 'welcome_gym_2', status: 'REJECTED', language: 'en', components: body('x') },
+        { name: 'welcome_gym', status: 'APPROVED', language: 'hi', components: body('x') },
+        { name: 'welcome_gym', status: 'PENDING', language: 'en', components: body('Hi {{1}}, welcome to {{2}} now') },
+      ],
+    });
+    expect(await new MetaWhatsAppClient().findTemplate('welcome_gym', 'en', config)).toEqual({ status: 'PENDING', variableCount: 2, imageHeader: false });
+    expect(await new MetaWhatsAppClient().findTemplate('other', 'en', config)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('sees an image header', async () => {
+    reply(200, { data: [{ name: 'a', status: 'APPROVED', language: 'en', components: [{ type: 'HEADER', format: 'IMAGE' }, ...body('Hi {{1}} there')] }] });
+    expect(await new MetaWhatsAppClient().findTemplate('a', 'en', config)).toMatchObject({ imageHeader: true, variableCount: 1 });
+    vi.unstubAllGlobals();
+  });
+
+  it('is UNKNOWN when Meta cannot be asked', async () => {
+    reply(403, { error: { code: 200 } });
+    expect(await new MetaWhatsAppClient().findTemplate('welcome_gym', 'en', config)).toBe('UNKNOWN');
+    expect(await new MetaWhatsAppClient().findTemplate('welcome_gym', 'en', { wabaId: null } as never)).toBe('UNKNOWN');
+    vi.unstubAllGlobals();
   });
 });

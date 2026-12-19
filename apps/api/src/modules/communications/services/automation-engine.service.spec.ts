@@ -13,8 +13,9 @@ const state = vi.hoisted(() => ({
   optedOut: [] as string[],
   memberFails: false,
   savedRules: [] as Row[],
-  template: { isActive: true, isCustomized: false, channels: ['IN_APP', 'EMAIL', 'PUSH'], titleTemplate: 'T', bodyTemplate: 'B' },
+  template: { isActive: true, isCustomized: false, textSource: 'BUILT_IN', channels: ['IN_APP', 'EMAIL', 'PUSH'], titleTemplate: 'T', bodyTemplate: 'B' },
   staffFeed: [] as string[],
+  whatsappOn: (): boolean => false,
 }));
 
 vi.mock('../../../infrastructure/database/tenant-scoped-client', () => {
@@ -64,6 +65,7 @@ vi.mock('../../../infrastructure/mail/branding', () => ({ loadEmailBranding: asy
 vi.mock('../../tenant-notifications/services/notification-template.service', () => ({
   notificationTemplateService: { getEffective: async () => state.template },
 }));
+vi.mock('../../tenant-notifications/services/channel-gate.service', () => ({ isChannelSwitchedOn: async () => state.whatsappOn() }));
 vi.mock('../../tenant-notifications/services/tenant-notification.service', () => ({
   tenantNotificationService: { notifyTenant: async (_t: string, _c: string, title: string) => void state.staffFeed.push(title) },
 }));
@@ -84,7 +86,36 @@ beforeEach(() => {
   state.memberFails = false;
   state.savedRules = [];
   state.staffFeed = [];
-  state.template = { isActive: true, isCustomized: false, channels: ['IN_APP', 'EMAIL', 'PUSH'], titleTemplate: 'T', bodyTemplate: 'B' };
+  state.whatsappOn = () => true;
+  state.template = { isActive: true, isCustomized: false, textSource: 'BUILT_IN', channels: ['IN_APP', 'EMAIL', 'PUSH'], titleTemplate: 'T', bodyTemplate: 'B' };
+});
+
+describe('WhatsApp next to email by default', () => {
+  const run = async () => {
+    const engine = new AutomationEngine(TENANT);
+    return { engine, outcome: await engine.dispatch({ rule: await engine.rule('MEMBERSHIP_EXPIRING'), memberId: MEMBER, subjectId: 'm1', offsetKey: '7' }) };
+  };
+  const channels = () => state.sends.map((s) => s.channel);
+
+  it('goes out when the gym has WhatsApp on, and is not even attempted when it is off', async () => {
+    await run();
+    expect(channels()).toEqual(['PUSH', 'EMAIL', 'WHATSAPP']);
+    state.sends = [];
+    state.dispatchKeys.clear();
+    state.whatsappOn = () => false;
+    await run();
+    expect(channels()).toEqual(['PUSH', 'EMAIL']);
+  });
+
+  it('a failed WhatsApp lookup never makes the email go out twice', async () => {
+    state.whatsappOn = () => {
+      throw new Error('db blip');
+    };
+    expect((await run()).outcome).toBe('SENT');
+    expect(state.deleted).toHaveLength(0);
+    expect((await run()).outcome).toBe('DEDUPED');
+    expect(channels()).toEqual(['PUSH', 'EMAIL']);
+  });
 });
 
 describe('dedupe ledger', () => {
@@ -148,7 +179,7 @@ describe('opt-out rules', () => {
     const rule = await engine.rule('BIRTHDAY');
     expect(rule.def.kind).toBe('PROMOTIONAL');
     await engine.dispatch({ rule, memberId: MEMBER, subjectId: MEMBER, offsetKey: 'y2026' });
-    expect(state.sends.map((s) => s.channel)).toEqual(['PUSH']);
+    expect(state.sends.map((s) => s.channel)).toEqual(['PUSH', 'WHATSAPP']); // opted out of EMAIL only
   });
 
   it('a one-off override makes a transactional rule respect opt-out (new-class announcement)', async () => {
@@ -164,7 +195,7 @@ describe('rule resolution', () => {
   it('uses the documented defaults when no row exists', async () => {
     const engine = new AutomationEngine(TENANT);
     const expiring = await engine.rule('MEMBERSHIP_EXPIRING');
-    expect(expiring).toMatchObject({ enabled: true, isDefault: true, offsets: [7, 3, 1], channels: ['PUSH', 'EMAIL'] });
+    expect(expiring).toMatchObject({ enabled: true, isDefault: true, offsets: [7, 3, 1], channels: ['PUSH', 'EMAIL', 'WHATSAPP'] });
     expect((await engine.rule('PAYMENT_OVERDUE')).offsets).toEqual([1, 7, 14]);
     expect((await engine.rule('CLASS_REMINDER')).offsets).toEqual([24, 2]);
     expect((await engine.rule('WE_MISS_YOU')).enabled).toBe(false);
@@ -177,7 +208,7 @@ describe('rule resolution', () => {
   });
 
   it('a legacy template switched off keeps the rule off, even when staff saved it enabled', async () => {
-    state.template = { ...state.template, isActive: false, isCustomized: true };
+    state.template = { ...state.template, isActive: false, isCustomized: true, textSource: 'GYM' };
     expect((await new AutomationEngine(TENANT).rule('BIRTHDAY')).enabled).toBe(false);
     state.savedRules = [{ key: 'BIRTHDAY', enabled: true, offsets: [], channels: ['PUSH'], titleTemplate: null, bodyTemplate: null, updatedAt: new Date() }];
     expect((await new AutomationEngine(TENANT).rule('BIRTHDAY')).enabled).toBe(false);
@@ -192,7 +223,7 @@ describe('rule resolution', () => {
     expect(state.sends[0]!.title).toBe('Aarav, your Monthly plan ends 26 Oct 2026');
 
     state.sends = [];
-    state.template = { isActive: true, isCustomized: true, channels: ['IN_APP'], titleTemplate: '{{memberName}} - {{planName}} {{expiryStatus}}', bodyTemplate: 'Hello' };
+    state.template = { isActive: true, isCustomized: true, textSource: 'GYM', channels: ['IN_APP'], titleTemplate: '{{memberName}} - {{planName}} {{expiryStatus}}', bodyTemplate: 'Hello' };
     const engine2 = new AutomationEngine(TENANT);
     await engine2.dispatch({ rule: await engine2.rule('MEMBERSHIP_EXPIRING'), memberId: MEMBER, subjectId: 'm2', offsetKey: '7', vars: { expiryStatus: 'expires in 7 day(s)' } });
     expect(state.sends[0]!.title).toBe('Aarav Kapoor - Monthly expires in 7 day(s)');

@@ -193,13 +193,13 @@ export function WhatsAppCard({ canManage }: { canManage: boolean }) {
             <Field label="Callback URL" htmlFor="wa-webhook-url">
               <div className="flex items-center gap-1.5">
                 <input id="wa-webhook-url" readOnly className={cn(FIELD, 'min-w-0 flex-1 bg-muted/40 font-mono text-xs')} value={d.webhookUrl} onFocus={(e) => e.currentTarget.select()} />
-                <CopyButton value={d.webhookUrl} label="callback URL" />
+                <CopyButton value={d.webhookUrl} label="callback URL" showText />
               </div>
             </Field>
             <Field label="Verify token" htmlFor="wa-verify-token">
               <div className="flex items-center gap-1.5">
                 <input id="wa-verify-token" readOnly className={cn(FIELD, 'min-w-0 flex-1 bg-muted/40 font-mono text-xs')} value={d.verifyToken ?? ''} placeholder="Not generated yet" onFocus={(e) => e.currentTarget.select()} />
-                {d.verifyToken ? <CopyButton value={d.verifyToken} label="verify token" /> : null}
+                {d.verifyToken ? <CopyButton value={d.verifyToken} label="verify token" showText /> : null}
                 {canManage ? (
                   <Button type="button" size="sm" variant="outline" disabled={busy || confirm !== null} onClick={() => (d.verifyToken ? setConfirm('regenerate') : void regenerate.mutateAsync().catch((err: unknown) => toast.error(toAdminServiceError(err).message)))}>
                     {d.verifyToken ? 'Regenerate' : 'Generate'}

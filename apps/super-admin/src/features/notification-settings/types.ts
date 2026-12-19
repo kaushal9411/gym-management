@@ -79,13 +79,24 @@ export interface WhatsAppTemplateMapping {
   languageCode: string;
   bodyParams: string[];
   headerParams: string[];
+  /** The template has an image header in Meta; every gym's own logo is sent in it. */
+  logoHeader?: boolean;
+  /** Wording with `{{name}}` placeholders, shown to gyms. Missing on older mappings and on LOGIN_OTP. */
+  bodyText?: string | null;
 }
+
+export type WhatsAppTemplateCategory = 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
 
 export interface WhatsAppEventDef {
   key: string;
   label: string;
   group: 'event' | 'automation' | 'campaign';
   variables: string[];
+  suggestedName: string;
+  /** '' for LOGIN_OTP: Meta fixes that wording. */
+  suggestedText: string;
+  category: WhatsAppTemplateCategory;
+  samples: Record<string, string>;
 }
 
 export interface WhatsAppTemplates {
@@ -108,4 +119,63 @@ export interface WhatsAppUsage {
   month: string;
   rows: WhatsAppUsageRow[];
   totals: Omit<WhatsAppUsageRow, 'tenantId' | 'tenantName'>;
+}
+
+export type WhatsAppRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'REPLACED';
+export type WhatsAppRequestFilter = Extract<WhatsAppRequestStatus, 'PENDING' | 'APPROVED' | 'REJECTED'>;
+
+export interface WhatsAppTemplateParam {
+  index: number;
+  name: string;
+  sample: string;
+}
+
+/** A gym's own wording for one WhatsApp message, waiting for (or after) the super admin's decision. */
+export interface WhatsAppTemplateRequest {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  eventKey: string;
+  eventLabel: string;
+  category: WhatsAppTemplateCategory;
+  status: WhatsAppRequestStatus;
+  bodyText: string;
+  /** `{{1}} {{2}}` form to paste in Meta. */
+  metaBody: string;
+  params: WhatsAppTemplateParam[];
+  suggestedTemplateName: string;
+  /** What the gym sends today; null = nothing. */
+  currentText: string | null;
+  templateName: string | null;
+  languageCode: string | null;
+  reviewNote: string | null;
+  submittedByName: string | null;
+  submittedAt: string;
+  reviewedAt: string | null;
+}
+
+export interface WhatsAppTemplateRequests {
+  pendingCount: number;
+  items: WhatsAppTemplateRequest[];
+}
+
+// ── Default email templates — `/admin/notification-settings/email-templates` ──
+
+export interface EmailTemplate {
+  key: string;
+  label: string;
+  description: string;
+  /** false = gyms cannot change this one. */
+  gymEditable: boolean;
+  variables: string[];
+  /** Effective now. */
+  subject: string;
+  body: string;
+  /** Built-in text that applies again after a reset. */
+  defaultSubject: string;
+  defaultBody: string;
+  isCustom: boolean;
+  gymsCustomized: number;
+  updatedAt: string | null;
 }

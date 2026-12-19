@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
+  own: null as Record<string, unknown> | null,
   reads: 0,
   env: { phoneNumberId: undefined as string | undefined, wabaId: undefined as string | undefined, accessToken: undefined as string | undefined, appSecret: undefined as string | undefined, verifyToken: undefined as string | undefined, graphVersion: undefined as string | undefined },
 }));
@@ -17,6 +18,14 @@ vi.mock('../../../infrastructure/database/prisma', () => ({
       },
     },
   },
+}));
+vi.mock('../../../infrastructure/database/tenant-scoped-client', () => ({
+  getTenantScopedClient: (tenantId: string) => ({
+    tenantWhatsAppTemplate: {
+      findFirst: async ({ where }: { where: { eventKey: string; status: string } }) =>
+        state.own && tenantId === 'gym-1' && where.status === 'APPROVED' && state.own.eventKey === where.eventKey ? state.own : null,
+    },
+  }),
 }));
 vi.mock('../../../core/security/encryption.util', () => ({
   decryptSecret: (stored: string) => {
@@ -113,7 +122,15 @@ describe('resolveWhatsAppConfig cache', () => {
 
   it('findWhatsAppTemplate returns null for an unmapped event', async () => {
     state.row = row({ metaWaTemplates: [{ eventKey: 'PAYMENT_SUCCESS', templateName: 'receipt', languageCode: 'en', bodyParams: ['gymName'] }] });
-    expect((await findWhatsAppTemplate('PAYMENT_SUCCESS'))?.templateName).toBe('receipt');
-    expect(await findWhatsAppTemplate('CAMPAIGN')).toBeNull();
+    expect((await findWhatsAppTemplate('gym-1', 'PAYMENT_SUCCESS'))?.templateName).toBe('receipt');
+    expect(await findWhatsAppTemplate('gym-1', 'CAMPAIGN')).toBeNull();
+  });
+
+  it("a gym's own approved template wins for that gym only", async () => {
+    state.row = row({ metaWaTemplates: [{ eventKey: 'PAYMENT_SUCCESS', templateName: 'receipt', languageCode: 'en', bodyParams: ['gymName'] }] });
+    state.own = { eventKey: 'PAYMENT_SUCCESS', templateName: 'receipt_gym1', languageCode: 'en', bodyText: 'Hi {{memberName}}, paid at {{gymName}}. Bye {{memberName}} now' };
+    expect(await findWhatsAppTemplate('gym-1', 'PAYMENT_SUCCESS')).toMatchObject({ templateName: 'receipt_gym1', bodyParams: ['memberName', 'gymName', 'memberName'] });
+    expect((await findWhatsAppTemplate('gym-2', 'PAYMENT_SUCCESS'))?.templateName).toBe('receipt');
+    state.own = null;
   });
 });

@@ -7,7 +7,7 @@ import { useTenant } from '@/features/tenant/tenant-provider';
 import { useAppDispatch } from '@/store/hooks';
 import { notificationService } from '../services/notification.service';
 import { unreadCountSet } from '../store/notification-slice';
-import type { CreateNotificationInput, MessageLogListParams, NotificationListParams, NotificationStatsParams, NotificationTemplateType, UpdateNotificationTemplateInput } from '../types';
+import type { CreateNotificationInput, MessageLogListParams, NotificationListParams, NotificationStatsParams, NotificationTemplate, NotificationTemplateType, UpdateNotificationTemplateInput } from '../types';
 
 /** `options.enabled` additionally turns the query (and its 60 s poll) off; it is ALWAYS off when the `notifications` module is disabled for the tenant (the API 403s every call). */
 export function useNotifications(params: NotificationListParams = {}, options: { enabled?: boolean } = {}) {
@@ -97,16 +97,31 @@ export function useNotificationTemplates(enabled = true) {
   });
 }
 
-export function useUpdateNotificationTemplate() {
+/** Puts the saved template in the cache at once, then refetches it and everything that reads templates. */
+function useApplyTemplate() {
   const queryClient = useQueryClient();
+  return (saved: NotificationTemplate) => {
+    queryClient.setQueryData<NotificationTemplate[]>(['notifications', 'templates'], (list) => list?.map((t) => (t.type === saved.type ? saved : t)));
+    void queryClient.invalidateQueries({ queryKey: ['notifications', 'templates'] });
+    // Automations + the Send-message template picker read these templates, so refresh them too.
+    void queryClient.invalidateQueries({ queryKey: ['communications'] });
+  };
+}
+
+export function useUpdateNotificationTemplate() {
+  const apply = useApplyTemplate();
   return useMutation({
     mutationFn: ({ type, input }: { type: NotificationTemplateType; input: UpdateNotificationTemplateInput }) =>
       notificationService.updateTemplate(type, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['notifications', 'templates'] });
-      // Automations + the Send-message template picker read these templates, so refresh them too.
-      void queryClient.invalidateQueries({ queryKey: ['communications'] });
-    },
+    onSuccess: apply,
+  });
+}
+
+export function useResetNotificationTemplate() {
+  const apply = useApplyTemplate();
+  return useMutation({
+    mutationFn: (type: NotificationTemplateType) => notificationService.resetTemplate(type),
+    onSuccess: apply,
   });
 }
 

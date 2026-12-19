@@ -66,6 +66,7 @@ pnpm --filter @gym-saas/super-admin run build
 # manifests so the server can tell whether dependencies changed.
 FILES=(
   apps/api/dist
+  apps/api/assets
   apps/api/prisma
   apps/api/package.json
   apps/tenant-web/.next

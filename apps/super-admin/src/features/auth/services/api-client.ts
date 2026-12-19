@@ -41,7 +41,10 @@ export function toAdminServiceError(error: unknown): AdminServiceError {
     const axiosError = error as AxiosError<ApiErrorBody>;
     if (!axiosError.response) return new AdminServiceError('UNKNOWN', 'Network error — check your connection and try again.');
     const code = extractErrorCode(axiosError);
-    const message = axiosError.response.data?.message ?? 'Something went wrong. Please try again.';
+    const body = axiosError.response.data;
+    // Schema failures all carry the same generic message; the useful text is in the per-field entries.
+    const fieldMessages = body?.message === 'Request validation failed' ? [...new Set((body.errors ?? []).filter((e) => e.field && e.message).map((e) => e.message))] : [];
+    const message = fieldMessages.length ? fieldMessages.slice(0, 3).join(' ') : body?.message ?? 'Something went wrong. Please try again.';
     return new AdminServiceError(code, message);
   }
   return new AdminServiceError('UNKNOWN', 'Something went wrong. Please try again.');

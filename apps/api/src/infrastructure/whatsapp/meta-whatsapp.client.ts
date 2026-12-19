@@ -45,6 +45,7 @@ const FRIENDLY: Record<number, string> = {
   132005: 'The template text is too long after filling in the variables.',
   132007: 'The template content violates a WhatsApp policy.',
   132012: 'A template variable has the wrong format for the approved template.',
+  131053: 'Meta could not download the logo image. It must be a PNG or JPG that opens without signing in.',
   132015: 'The template is paused because of low quality.',
   132016: 'The template has been disabled by Meta.',
   131008: 'A required template variable is missing.',
@@ -79,6 +80,10 @@ export interface TemplateMessage {
   languageCode: string;
   bodyParams?: string[];
   headerParams?: string[];
+  /** Templates with an IMAGE header: a public https link Meta downloads on every send. */
+  headerImageUrl?: string;
+  /** Authentication templates: the code for the "Copy code" button (Meta requires it in addition to the body variable). */
+  otpCode?: string;
   /** Echoed back by Meta on every status webhook (`biz_opaque_callback_data`) — we put the tenant id here so the webhook can stay RLS-scoped. */
   callbackData?: string;
 }
@@ -100,8 +105,10 @@ export class MetaWhatsAppClient {
 
   async sendTemplate(msg: TemplateMessage, configOverride?: WhatsAppConfig): Promise<WhatsAppSendResult> {
     const components: Array<Record<string, unknown>> = [];
-    if (msg.headerParams?.length) components.push({ type: 'header', parameters: msg.headerParams.map((text) => ({ type: 'text', text })) });
+    if (msg.headerImageUrl) components.push({ type: 'header', parameters: [{ type: 'image', image: { link: msg.headerImageUrl } }] });
+    else if (msg.headerParams?.length) components.push({ type: 'header', parameters: msg.headerParams.map((text) => ({ type: 'text', text })) });
     if (msg.bodyParams?.length) components.push({ type: 'body', parameters: msg.bodyParams.map((text) => ({ type: 'text', text })) });
+    if (msg.otpCode) components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: msg.otpCode }] });
     const template: Record<string, unknown> = { name: msg.templateName, language: { code: msg.languageCode } };
     if (components.length) template.components = components;
     return this.post(msg.to, { type: 'template', template }, msg.callbackData, configOverride);
@@ -110,6 +117,35 @@ export class MetaWhatsAppClient {
   /** Free text — ONLY delivered inside the 24-hour customer-service window. Not used for business-initiated notifications. */
   async sendText(msg: { to: string; body: string; callbackData?: string }, configOverride?: WhatsAppConfig): Promise<WhatsAppSendResult> {
     return this.post(msg.to, { type: 'text', text: { preview_url: false, body: msg.body } }, msg.callbackData, configOverride);
+  }
+
+  /**
+   * The template as Meta knows it: null = does not exist in that language; 'UNKNOWN' = could not ask (no WhatsApp Business
+   * Account ID / token saved, no permission, or Meta unreachable).
+   */
+  async findTemplate(name: string, languageCode: string, config: WhatsAppConfig): Promise<{ status: string; variableCount: number; imageHeader: boolean } | null | 'UNKNOWN'> {
+    if (!config.wabaId || !config.accessToken) return 'UNKNOWN';
+    const query = new URLSearchParams({ name, fields: 'name,status,language,components', limit: '100' });
+    try {
+      const response = await fetch(`${GRAPH_HOST}/${encodeURIComponent(config.graphVersion)}/${encodeURIComponent(config.wabaId)}/message_templates?${query}`, {
+        headers: { authorization: `Bearer ${config.accessToken}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const json = (await response.json().catch(() => null)) as { data?: Array<{ name: string; status: string; language: string; components?: Array<{ type: string; format?: string; text?: string }> }> } | null;
+      if (!response.ok || !Array.isArray(json?.data)) {
+        logger.warn('WhatsApp template lookup refused by Meta', { status: response.status });
+        return 'UNKNOWN';
+      }
+      // Meta's `name` filter also returns names that merely contain it.
+      const template = json.data.find((t) => t.name === name && t.language === languageCode);
+      if (!template) return null;
+      const body = template.components?.find((c) => c.type === 'BODY')?.text ?? '';
+      const imageHeader = template.components?.some((c) => c.type === 'HEADER' && c.format === 'IMAGE') ?? false;
+      return { status: template.status, variableCount: new Set(body.match(/\{\{\d+\}\}/g) ?? []).size, imageHeader };
+    } catch {
+      logger.warn('WhatsApp template lookup did not complete');
+      return 'UNKNOWN';
+    }
   }
 
   private async post(rawTo: string, payload: Record<string, unknown>, callbackData: string | undefined, configOverride?: WhatsAppConfig): Promise<WhatsAppSendResult> {

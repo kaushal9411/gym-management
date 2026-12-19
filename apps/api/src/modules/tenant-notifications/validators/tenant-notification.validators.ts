@@ -50,6 +50,9 @@ const TEMPLATE_TYPES = [
   'CLASS_REMINDER',
   'CLASS_SCHEDULED_OR_CHANGED',
   'WE_MISS_YOU',
+  'INVOICE_SENT',
+  'PORTAL_INVITE',
+  'STAFF_INVITE',
 ] as const;
 
 export const templateTypeParamSchema = z.object({
@@ -59,9 +62,14 @@ export const templateTypeParamSchema = z.object({
 export const updateTemplateSchema = z.object({
   channels: z.array(z.enum(['IN_APP', 'EMAIL', 'PUSH', 'SMS', 'WHATSAPP'])).min(1),
   titleTemplate: z.string().trim().min(1).max(200),
-  bodyTemplate: z.string().trim().min(1),
+  bodyTemplate: z.string().trim().min(1).max(4000),
   isActive: z.boolean().default(true),
 });
+
+export const whatsappEventKeyParamSchema = z.object({ eventKey: z.string().trim().min(1).max(40) });
+
+/** Placeholder and Meta wording rules need the event's variables, so they are checked in the service. */
+export const submitWhatsAppTemplateSchema = z.object({ bodyText: z.string().trim().min(1, 'Write the message first').max(2000) }).strict();
 
 const DELIVERY_CHANNELS = ['EMAIL', 'SMS', 'WHATSAPP'] as const;
 const DELIVERY_STATUSES = ['SENT', 'FAILED', 'SKIPPED_DISABLED', 'SKIPPED_QUOTA'] as const;

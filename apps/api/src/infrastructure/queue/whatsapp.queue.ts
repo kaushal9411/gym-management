@@ -13,6 +13,8 @@ export interface WhatsAppJobData {
   template?: ResolvedWhatsAppTemplate;
   /** Set only by the communications campaign sender - see `EmailJobData.campaignRecipientId`. */
   campaignRecipientId?: string;
+  /** Login codes only — never written to the Message Log (same as `SmsJobData.skipDeliveryLog`). */
+  skipDeliveryLog?: boolean;
 }
 
 /** Producer side of async WhatsApp delivery — same shape as `sms.queue.ts`; sent through Meta's WhatsApp Cloud API (`infrastructure/whatsapp/meta-whatsapp.client.ts`). */

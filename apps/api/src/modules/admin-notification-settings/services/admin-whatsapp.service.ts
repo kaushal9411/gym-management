@@ -5,13 +5,15 @@ import type { Prisma } from '@prisma/client';
 import { env } from '../../../config/env';
 import { encryptSecret } from '../../../core/security/encryption.util';
 import { prisma } from '../../../infrastructure/database/prisma';
+import { whatsAppLogoUrl } from '../../../infrastructure/whatsapp/logo-header.util';
 import { metaWhatsAppClient } from '../../../infrastructure/whatsapp/meta-whatsapp.client';
 import { adminAuditLogRepository } from '../../admin-audit/repositories/admin-audit-log.repository';
 import { currentPeriodKey } from '../../tenant-notifications/services/channel-gate.service';
-import { WHATSAPP_EVENTS, type WhatsAppEventDef } from '../constants/whatsapp-events';
+import { LOGIN_OTP_WHATSAPP_EVENT, WHATSAPP_EVENTS, WHATSAPP_EVENT_KEYS, type WhatsAppEventDef } from '../constants/whatsapp-events';
 import { maskPhoneDigits, readTemplateMappings, type WhatsAppTemplateMapping } from '../utils/whatsapp-template.util';
 import type { TestWhatsAppInput, UpdateWhatsAppConfigInput, UpdateWhatsAppTemplatesInput } from '../validators/admin-whatsapp.validators';
 
+import { checkTemplateInMeta } from './meta-template-check.service';
 import {
   DEFAULT_GRAPH_API_VERSION,
   invalidateWhatsAppConfigCache,
@@ -241,19 +243,24 @@ export class AdminWhatsAppService {
 
   async getTemplates(): Promise<WhatsAppTemplatesView> {
     const row = await this.findRow();
-    return { templates: readTemplateMappings(row?.metaWaTemplates), events: WHATSAPP_EVENTS };
+    // Mappings of message types that no longer exist are dropped, or saving the list again would be refused.
+    const templates = readTemplateMappings(row?.metaWaTemplates).filter((t) => WHATSAPP_EVENT_KEYS.includes(t.eventKey));
+    return { templates, events: WHATSAPP_EVENTS };
   }
 
   async updateTemplates(input: UpdateWhatsAppTemplatesInput, adminUserId: string, adminRole: string): Promise<WhatsAppTemplatesView> {
     const existing = await this.findRow();
     const before = readTemplateMappings(existing?.metaWaTemplates);
-    const templates: WhatsAppTemplateMapping[] = input.templates.map((t) => ({
+    const wanted: WhatsAppTemplateMapping[] = input.templates.map((t) => ({
       eventKey: t.eventKey,
       templateName: t.templateName,
       languageCode: t.languageCode,
       bodyParams: t.bodyParams,
       headerParams: t.headerParams ?? [],
+      ...(t.logoHeader ? { logoHeader: true } : {}),
+      ...(t.bodyText ? { bodyText: t.bodyText } : {}),
     }));
+    const templates = await this.matchHeadersWithMeta(wanted, before);
     const id = await this.writeRow(existing?.id, { metaWaTemplates: templates as unknown as Prisma.InputJsonValue, updatedBy: adminUserId });
     invalidateWhatsAppConfigCache();
     await adminAuditLogRepository.record({
@@ -268,6 +275,23 @@ export class AdminWhatsAppService {
     return this.getTemplates();
   }
 
+  /**
+   * New / changed rows are checked with Meta (`checkTemplateInMeta`), and Meta's answer about the image header wins over the
+   * checkbox: a logo sent to a template without one, or the reverse, makes Meta refuse every message.
+   */
+  private async matchHeadersWithMeta(wanted: WhatsAppTemplateMapping[], before: WhatsAppTemplateMapping[]): Promise<WhatsAppTemplateMapping[]> {
+    const same = (a: WhatsAppTemplateMapping, b: WhatsAppTemplateMapping) => a.eventKey === b.eventKey && a.templateName === b.templateName && a.languageCode === b.languageCode && a.bodyParams.join() === b.bodyParams.join() && Boolean(a.logoHeader) === Boolean(b.logoHeader);
+    return Promise.all(
+      wanted.map(async (t) => {
+        if (t.eventKey === LOGIN_OTP_WHATSAPP_EVENT || before.some((b) => same(t, b))) return t;
+        const found = await checkTemplateInMeta(t, t.bodyParams.length);
+        if (!found) return t;
+        const { logoHeader: _checkbox, ...rest } = t;
+        return found.imageHeader ? { ...rest, headerParams: [], logoHeader: true } : rest;
+      }),
+    );
+  }
+
   /** Sends one template message with the CURRENT saved/env credentials (uncached). Never throws for a Meta problem. */
   async sendTest(input: TestWhatsAppInput, adminUserId: string, adminRole: string): Promise<WhatsAppTestResult> {
     const config = await loadWhatsAppConfig();
@@ -278,8 +302,10 @@ export class AdminWhatsAppService {
       result = { ok: false, error: 'WhatsApp is not configured: enter the Phone number ID and Access token (from Meta > WhatsApp > API Setup) and save first.' };
     } else {
       try {
+        const found = await metaWhatsAppClient.findTemplate(input.templateName, input.languageCode, config);
+        const needsImage = found && found !== 'UNKNOWN' ? found.imageHeader : config.templates.some((t) => t.logoHeader && t.templateName === input.templateName);
         const sent = await metaWhatsAppClient.sendTemplate(
-          { to: input.to, templateName: input.templateName, languageCode: input.languageCode, bodyParams: input.bodyParams },
+          { to: input.to, templateName: input.templateName, languageCode: input.languageCode, bodyParams: input.bodyParams, ...(needsImage ? { headerImageUrl: whatsAppLogoUrl(null) } : {}) },
           config,
         );
         result = 'messageId' in sent ? { ok: true, messageId: sent.messageId } : { ok: false, error: sent.error };

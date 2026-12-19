@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
+  branding: {} as Record<string, unknown>,
   mapping: null as Record<string, unknown> | null,
   lookups: [] as string[],
   gateCalls: [] as string[],
@@ -10,7 +11,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('../../admin-notification-settings/services/whatsapp-config.service', () => ({
-  findWhatsAppTemplate: async (key: string) => {
+  findWhatsAppTemplate: async (_tenantId: string, key: string) => {
     state.lookups.push(key);
     return state.mapping;
   },
@@ -31,12 +32,13 @@ vi.mock('../../../infrastructure/queue/whatsapp.queue', () => ({ enqueueWhatsApp
 vi.mock('../../../infrastructure/queue/sms.queue', () => ({ enqueueSms: async (d: Record<string, unknown>) => void state.sms.push(d) }));
 vi.mock('../../../infrastructure/queue/email.queue', () => ({ enqueueEmail: vi.fn() }));
 vi.mock('../../../infrastructure/queue/push.queue', () => ({ enqueuePush: vi.fn() }));
-vi.mock('../../../infrastructure/mail/branding', () => ({ loadEmailBranding: vi.fn() }));
+vi.mock('../../../infrastructure/mail/branding', () => ({ loadEmailBranding: async () => state.branding }));
+vi.mock('../../../config/env', () => ({ env: { publicUrl: 'https://api.test' } }));
 vi.mock('../../../infrastructure/database/tenant-scoped-client', () => ({ getTenantScopedClient: vi.fn() }));
 
 import type { MemberProfile } from '../repositories/audience.repository';
 
-import { NO_WHATSAPP_TEMPLATE_MESSAGE, gateAndEnqueue, sendToMember } from './channel-sender.service';
+import { NO_WHATSAPP_TEMPLATE_MESSAGE, gateAndEnqueue, prepareWhatsAppTemplate, sendToMember } from './channel-sender.service';
 
 const member = { id: 'm1', phone: '9876543210', email: null, deviceTokens: [] } as unknown as MemberProfile;
 
@@ -100,5 +102,27 @@ describe('WhatsApp sends go through the template mapping', () => {
     expect(r).toEqual({ outcome: 'HANDED_OVER' });
     expect(state.lookups).toEqual([]);
     expect(state.sms[0]).toEqual({ tenantId: 't1', to: '+919876543210', body: 'Hi\nBody', campaignRecipientId: undefined });
+  });
+});
+
+describe('gym phone and logo', () => {
+  const ctx = { eventKey: 'CAMPAIGN', vars: { gymName: 'Iron' } };
+  const mapping = { eventKey: 'CAMPAIGN', templateName: 'gym_update', languageCode: 'en', bodyParams: ['gymName', 'gymPhone'], headerParams: [], logoHeader: true };
+
+  it('fills both from the gym', async () => {
+    state.mapping = mapping;
+    state.branding = { logoUrl: 'https://cdn.test/iron.png', supportPhone: '98765 43210' };
+    expect(await prepareWhatsAppTemplate('t1', ctx)).toMatchObject({ bodyParams: ['Iron', '98765 43210'], headerImageUrl: 'https://cdn.test/iron.png' });
+  });
+
+  it('still sends a complete message when the gym entered neither', async () => {
+    state.mapping = mapping;
+    state.branding = {};
+    expect(await prepareWhatsAppTemplate('t1', ctx)).toMatchObject({ bodyParams: ['Iron', 'the front desk'], headerImageUrl: 'https://api.test/brand/whatsapp-header.png' });
+  });
+
+  it('sends no image to a template approved without one', async () => {
+    state.mapping = { ...mapping, logoHeader: false };
+    expect(await prepareWhatsAppTemplate('t1', ctx)).not.toHaveProperty('headerImageUrl');
   });
 });
