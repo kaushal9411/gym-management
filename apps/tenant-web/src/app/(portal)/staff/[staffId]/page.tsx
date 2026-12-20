@@ -490,6 +490,7 @@ export default function StaffDetailPage() {
             : 'This action can be reversed later if needed.'
         }
         destructive={confirmStatusAction === 'delete' || confirmStatusAction === 'suspend'}
+        successExit={confirmStatusAction === 'suspend' ? 'stamp' : undefined}
         loading={statusAction.isPending}
         onConfirm={() => confirmStatusAction && runStatusAction(confirmStatusAction)}
       />

@@ -39,14 +39,14 @@ export function RegenerateKeyDialog({ device, onOpenChange }: RegenerateKeyDialo
 
   return (
     <Dialog open={!!device} onOpenChange={(next) => !regenerate.isPending && onOpenChange(next)}>
-      <DialogContent className={result ? 'max-w-sm' : 'max-w-sm gap-0 overflow-hidden p-0'}>
+      <DialogContent className={result ? 'max-w-sm' : 'max-w-sm gap-0 overflow-hidden p-0 [&>button:last-child]:text-white [&>button:last-child]:opacity-100 [&>button:last-child]:hover:bg-white/20'}>
         {result ? (
           <DeviceKeyReveal apiKey={result.apiKey} deviceName={result.name} onDone={() => onOpenChange(false)} />
         ) : (
           <>
             <div className="relative overflow-hidden p-5 text-white" style={{ backgroundImage: 'linear-gradient(115deg, #4338ca, #7c3aed 62%, #c026d3)' }}>
               <div aria-hidden className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'repeating-linear-gradient(135deg, rgba(255,255,255,.06) 0 1px, transparent 1px 14px)' }} />
-              <div className="relative flex items-center gap-3">
+              <div className="relative flex items-center gap-3 pr-7">
                 <span className="grid size-10 shrink-0 place-items-center rounded-full border border-white/30 bg-white/15">
                   <KeyRound className="size-5" aria-hidden />
                 </span>

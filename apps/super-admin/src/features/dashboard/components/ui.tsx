@@ -76,7 +76,7 @@ export function Bar({ pct, color, height = 6 }: { pct: number; color: string; he
 /** Segmented control (radio semantics). */
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: string; disabled?: boolean }>; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-[10px] bg-secondary p-[3px]">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-[10px] bg-secondary p-[3px]">
       {options.map((o) => {
         const on = o.value === value;
         return (

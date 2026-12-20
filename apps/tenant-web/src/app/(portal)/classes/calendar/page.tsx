@@ -117,7 +117,7 @@ export default function ClassesCalendarPage() {
           }
         }}
       >
-        <DialogContent className="max-w-lg gap-0 overflow-hidden p-0">
+        <DialogContent className="max-w-lg gap-0 overflow-hidden p-0 [&>button:last-child]:text-white [&>button:last-child]:opacity-100 [&>button:last-child]:hover:bg-white/20">
           {sessionDetail.isPending || !detail ? (
             <div className="space-y-3 p-5">
               <Skeleton className="h-6 w-40" />

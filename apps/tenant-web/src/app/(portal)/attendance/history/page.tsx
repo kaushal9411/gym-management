@@ -357,7 +357,7 @@ export default function AttendanceHistoryPage() {
       ) : null}
 
       <Dialog open={!!editState} onOpenChange={(open) => !open && setEditState(null)}>
-        <DialogContent className="max-w-md gap-0 overflow-hidden p-0">
+        <DialogContent className="max-w-md gap-0 overflow-hidden p-0 [&>button:last-child]:text-white [&>button:last-child]:opacity-100 [&>button:last-child]:hover:bg-white/20">
           {editState ? (
             <>
               <div

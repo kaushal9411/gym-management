@@ -29,14 +29,18 @@ interface SendPaymentLinkDialogProps {
  * invoices staff pick which one. The link stays on screen afterwards so it can be copied if a message does not arrive.
  */
 export function SendPaymentLinkDialog({ data, open, onOpenChange }: SendPaymentLinkDialogProps) {
+  // Pressing Done (or closing) after the link went out stamps the receipt; before that it simply goes back.
+  const [stamp, setStamp] = React.useState<string | null>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>{open ? <SendPaymentLinkBody data={data} onClose={() => onOpenChange(false)} /> : null}</DialogContent>
+      <DialogContent exitAs={stamp ? 'stamp' : 'none'} stampLabel={stamp ?? undefined}>
+        {open ? <SendPaymentLinkBody data={data} onStamp={setStamp} onClose={() => onOpenChange(false)} /> : null}
+      </DialogContent>
     </Dialog>
   );
 }
 
-function SendPaymentLinkBody({ data, onClose }: { data: MemberDetail; onClose: () => void }) {
+function SendPaymentLinkBody({ data, onStamp, onClose }: { data: MemberDetail; onStamp: (label: string | null) => void; onClose: () => void }) {
   const symbol = useCurrencySymbol();
   const createPaymentLink = useCreatePaymentLink();
   const invoices = useInvoiceList({ page: 1, limit: 50, memberId: data.id, sortBy: 'createdAt', sortDir: 'desc' });
@@ -44,6 +48,10 @@ function SendPaymentLinkBody({ data, onClose }: { data: MemberDetail; onClose: (
   const [pickedId, setPickedId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<PaymentLinkResult | null>(null);
+
+  React.useEffect(() => {
+    onStamp(result ? (result.notifiedEmail || result.notifiedSms ? 'Sent' : 'Ready') : null);
+  }, [onStamp, result]);
 
   const picked = unpaid.length > 1 ? (unpaid.find((i) => i.id === pickedId) ?? unpaid[0]) : undefined;
   const amount = picked ? Number(picked.totalAmount) : Number(data.outstandingAmount);

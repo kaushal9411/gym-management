@@ -1,0 +1,268 @@
+/* Receipt popups — see components/ui/receipt-shell.tsx for the structure and for what sets `data-exit`.
+   The root never moves: `receipt-hold` only keeps it mounted while the paper, stamp or strips finish. */
+:root {
+  --receipt-slot: #3a3d4a;
+}
+.dark {
+  --receipt-slot: #7d8092;
+  --receipt-card: var(--card);
+  --receipt-line: var(--border);
+}
+
+@layer components {
+  /* Dark paper is a little lighter than cards, or its torn edge would vanish into the dimmed page. */
+  .dark .receipt {
+    --card: color-mix(in oklch, var(--receipt-card) 90%, white);
+    --border: color-mix(in oklch, var(--receipt-line) 80%, white);
+  }
+
+  .receipt-slot {
+    position: relative;
+    z-index: 2;
+    flex: none;
+    height: 18px;
+    margin-inline: -0.5rem;
+    border-radius: 9px;
+    background: var(--receipt-slot);
+    box-shadow: 0 5px 10px rgb(0 0 0 / 0.25);
+  }
+  .receipt-slot::after {
+    content: '';
+    position: absolute;
+    inset: 8px 10px 7px;
+    border-radius: 2px;
+    background: rgb(0 0 0 / 0.55);
+  }
+
+  /* Clips only on the side the paper comes out of, so menus inside a popup can still hang over its edges. */
+  .receipt-cut {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin-top: -8px;
+    clip-path: inset(0 -100vw -100vh -100vw);
+  }
+  .receipt-feed {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .receipt-torn {
+    flex: none;
+    height: 9px;
+    margin-top: -1px;
+    background: var(--card);
+    mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) 50% 0 / 18px 9px repeat-x;
+  }
+  .receipt-paper > .receipt-header {
+    padding-right: 1.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 2px dashed var(--border);
+  }
+
+  /* Dialog: printed downwards. */
+  .receipt[data-state='open'] {
+    animation: receipt-appear 0.17s ease-out;
+  }
+  .receipt[data-state='open'] .receipt-feed {
+    animation: receipt-print 0.46s linear backwards;
+  }
+  .receipt[data-state='closed'] {
+    pointer-events: none;
+    animation: receipt-hold 0.32s linear forwards;
+  }
+  .receipt[data-state='closed'] .receipt-feed {
+    animation: receipt-retract 0.22s cubic-bezier(0.5, 0, 0.8, 0.4) forwards;
+  }
+  .receipt-overlay[data-state='closed'] {
+    animation: receipt-hold 0.32s linear forwards;
+  }
+
+  /* Side panel and bottom sheet: the same paper, printed from the edge of the screen. */
+  .receipt[data-side] {
+    display: flex;
+  }
+  .receipt[data-side='right'] {
+    flex-direction: row-reverse;
+  }
+  .receipt[data-side='bottom'] {
+    flex-direction: column-reverse;
+  }
+  .receipt[data-side] .receipt-slot {
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .receipt[data-side] .receipt-slot::after {
+    display: none;
+  }
+  .receipt[data-side='right'] .receipt-slot {
+    width: 6px;
+    height: auto;
+  }
+  .receipt[data-side='bottom'] .receipt-slot {
+    height: 5px;
+  }
+  .receipt[data-side] .receipt-cut {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .receipt[data-side='right'] .receipt-cut {
+    clip-path: inset(0 0 0 -100vw);
+  }
+  .receipt[data-side='bottom'] .receipt-cut {
+    clip-path: inset(-100vh 0 0 0);
+  }
+  .receipt[data-side='right'] .receipt-feed {
+    flex: 1;
+    flex-direction: row-reverse;
+    --receipt-out: translateX(101%);
+  }
+  .receipt[data-side='bottom'] .receipt-feed {
+    flex: 1;
+    flex-direction: column-reverse;
+    --receipt-out: translateY(101%);
+  }
+  .receipt[data-side='right'] .receipt-torn {
+    width: 9px;
+    height: auto;
+    margin: 0 -1px 0 0;
+    mask: conic-gradient(from 45deg at 0 50%, #000 90deg, #0000 0) 0 0 / 9px 18px repeat-y;
+  }
+  .receipt[data-side='bottom'] .receipt-torn {
+    margin: 0 0 -1px;
+    mask: conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) 50% 0 / 18px 9px repeat-x;
+  }
+  .receipt[data-side][data-state='open'] .receipt-feed {
+    animation: receipt-slide 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .receipt[data-side][data-state='closed'] .receipt-feed {
+    animation: receipt-slide 0.24s ease-in reverse forwards;
+  }
+
+  /* Endings. `stamp`: it worked. `shred`: something was deleted. */
+  .receipt[data-exit='stamp'],
+  .receipt-overlay[data-exit='stamp'] {
+    animation-duration: 1.05s;
+  }
+  .receipt[data-exit='stamp'] .receipt-feed {
+    animation-delay: 0.78s;
+  }
+  .receipt[data-exit='shred'],
+  .receipt-overlay[data-exit='shred'] {
+    animation-duration: 0.95s;
+  }
+  .receipt-stamp {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 3;
+    translate: -50% -50%;
+    rotate: -11deg;
+    padding: 0.25rem 1.125rem;
+    border: 4px solid var(--success);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--success);
+    font-size: 1.875rem;
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: nowrap;
+    animation:
+      receipt-stamp 0.22s ease-in both,
+      receipt-fade 0.12s linear 0.78s forwards;
+  }
+  .receipt-strip {
+    position: absolute;
+    inset: 0;
+    animation: receipt-shred var(--strip-time) cubic-bezier(0.5, 0.1, 0.8, 0.6) var(--strip-wait) both;
+  }
+  .receipt .receipt-strip .receipt-feed {
+    animation: none;
+    height: 100%;
+  }
+}
+
+@keyframes receipt-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes receipt-fade {
+  to {
+    opacity: 0;
+  }
+}
+/* Paper feeds in short pulls, like a till printer. */
+@keyframes receipt-print {
+  0% {
+    transform: translateY(-101%);
+  }
+  22% {
+    transform: translateY(-72%);
+  }
+  31% {
+    transform: translateY(-70%);
+  }
+  53% {
+    transform: translateY(-40%);
+  }
+  62% {
+    transform: translateY(-38%);
+  }
+  86% {
+    transform: translateY(-7%);
+  }
+  91% {
+    transform: translateY(-6%);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes receipt-retract {
+  to {
+    transform: translateY(-101%);
+  }
+}
+@keyframes receipt-slide {
+  from {
+    transform: var(--receipt-out);
+  }
+}
+@keyframes receipt-hold {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes receipt-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes receipt-shred {
+  25% {
+    transform: translateY(var(--strip-slip));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--strip-x), var(--strip-y)) rotate(var(--strip-turn));
+    opacity: 0;
+  }
+}

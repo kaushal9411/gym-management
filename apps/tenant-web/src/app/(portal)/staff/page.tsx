@@ -374,6 +374,7 @@ export default function StaffListPage() {
             : 'This action can be reversed later if needed.'
         }
         destructive={confirmAction?.action === 'delete' || confirmAction?.action === 'suspend'}
+        successExit={confirmAction?.action === 'suspend' ? 'stamp' : undefined}
         confirmLabel="Confirm"
         loading={statusAction.isPending || bulkAction.isPending}
         onConfirm={confirmAndRun}

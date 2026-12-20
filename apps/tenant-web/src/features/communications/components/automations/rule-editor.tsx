@@ -229,7 +229,7 @@ function EditorBody({ rule, canManage, onClose }: { rule: AutomationRule; canMan
               >
                 <ChannelDot channel={c} size="sm" />
                 {CHANNEL_META[c].label}
-                {bad && on ? <span className="text-[11px] font-medium text-warning-foreground">({DISABLED_REASON_COPY[bad.reason].toLowerCase()})</span> : null}
+                {bad && on ? <span className="text-[11px] font-medium text-warning-foreground dark:text-warning">({DISABLED_REASON_COPY[bad.reason].toLowerCase()})</span> : null}
               </button>
             );
           })}

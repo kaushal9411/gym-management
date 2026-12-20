@@ -42,7 +42,7 @@ export function ConfirmLargeSendDialog({
       <DialogContent>
         <DialogHeader>
           <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-warning/20 sm:mx-0">
-            <ShieldAlert className="size-5 text-warning-foreground" aria-hidden />
+            <ShieldAlert className="size-5 text-warning-foreground dark:text-warning" aria-hidden />
           </div>
           <DialogTitle>{scheduled ? 'Schedule' : 'Send'} to {fmt(count)} members?</DialogTitle>
           <DialogDescription>
