@@ -137,6 +137,7 @@ The platform also serves an APK download through the super-admin **App releases*
 | Symptom | Cause / fix |
 |---|---|
 | **"Your Android App Bundle is signed with the wrong key … expected SHA1 `F9:C4:8A:86…` but … `1F:A6:A9:81…`"** | The bundle was signed with the generated (unregistered) key. Point `key.properties` at `fitcloud-original.jks`, rebuild, re-verify with `keytool -printcert -jarfile`. |
+| **"Your app does not support 16 KB memory page sizes"** | A native library (`.so`) in the bundle is built for 4 KB pages. Unzip the `.aab` and check each 64-bit `.so` (`llvm-readelf -l`: every LOAD align must be >= 0x4000), then upgrade the plugin that ships the bad one and raise the version code. On 2026-12-20 it was `mobile_scanner` 5.2.3 (ML Kit / CameraX), fixed by 7.5.1. |
 | "Version code N has already been used" | Increase the number after `+` in `pubspec.yaml`, rebuild. |
 | `processReleaseGoogleServices … google-services.json is missing` | Download `google-services.json` from Firebase and place it in `apps/mobile/android/app/`. |
 | Release build fails with a signing / null keystore error | `android/key.properties` missing or wrong path; recreate it (§3). |
@@ -172,3 +173,4 @@ If a request is pending and the original key turns up, **Cancel request** (Uploa
 
 - **2026-09-23** — original upload keystore created (alias `fitcloud`); first Play releases (internal + closed testing) on 2026-09-26.
 - **2026-10-17** — keystore password had been forgotten and the first attempt to upload failed with the wrong-key error. A replacement key was generated and an upload-key reset was requested, then the original keystore and password were found; the reset was cancelled and builds were switched back to the original key. Versions 0.1.2+6 (generated key — rejected by Play) and 0.1.3+7 (original key) were built; 0.1.3+7 is the bundle to upload. Lesson: keep the keystore + password backed up and recorded (this document).
+- **2026-12-20** — 0.1.8+15 rejected by Play (16 KB page size); `mobile_scanner` upgraded to 7.5.1 and rebuilt as 0.1.8+16, all 64-bit libraries verified at 16 KB or more.
