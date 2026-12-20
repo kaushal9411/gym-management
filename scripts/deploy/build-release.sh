@@ -59,7 +59,8 @@ pnpm --filter @gym-saas/api run build
 echo "-- building tenant-web"
 pnpm --filter @gym-saas/tenant-web run build
 echo "-- building super-admin"
-pnpm --filter @gym-saas/super-admin run build
+# One retry: next/font downloads Google Fonts here and that fetch sometimes fails.
+pnpm --filter @gym-saas/super-admin run build || pnpm --filter @gym-saas/super-admin run build
 
 # Everything the server needs that isn't already there: the compiled output,
 # the files Next reads at runtime, the Prisma schema + migrations, and the

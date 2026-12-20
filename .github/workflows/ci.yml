@@ -57,7 +57,9 @@ jobs:
       # every real build (see infrastructure/testing-deploy/07-redeploy-via-git.sh)
       # runs this explicitly first. Without it, tsc can't find Prisma/PrismaClient.
       - run: pnpm --filter @gym-saas/api run prisma:generate
-      - run: pnpm build
+      # One retry: super-admin downloads Google Fonts while building and that fetch sometimes fails.
+      # Turbo reuses the apps that succeeded; a real error fails both times.
+      - run: pnpm build || pnpm build
       - run: pnpm typecheck
 
   audit:
