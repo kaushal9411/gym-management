@@ -1,5 +1,6 @@
 import axios from 'axios';
 
+import { newestRefreshToken, waitUntilPersisted, withCrossTabLock } from '@/lib/cross-tab-session';
 import { getActiveStore } from '@/store';
 import { tokensRefreshed } from '../store/auth-slice';
 import { getCurrentTenantSlug } from '../utils/tenant-detection';
@@ -28,7 +29,7 @@ interface RefreshResponseBody {
 let inFlightRefresh: Promise<SessionTokens | null> | null = null;
 
 export async function refreshAccessToken(): Promise<SessionTokens | null> {
-  inFlightRefresh ??= performRefresh().finally(() => {
+  inFlightRefresh ??= withCrossTabLock('auth-refresh', performRefresh).finally(() => {
     inFlightRefresh = null;
   });
   return inFlightRefresh;
@@ -36,8 +37,9 @@ export async function refreshAccessToken(): Promise<SessionTokens | null> {
 
 async function performRefresh(): Promise<SessionTokens | null> {
   const store = getActiveStore();
-  const refreshToken = store?.getState().auth.refreshToken;
-  if (!store || !refreshToken) return null;
+  const session = store?.getState().auth;
+  if (!store || !session?.refreshToken) return null;
+  const refreshToken = newestRefreshToken('auth', 'user', session.user?.id, session.refreshToken);
 
   try {
     const slug = getCurrentTenantSlug();
@@ -55,6 +57,7 @@ async function performRefresh(): Promise<SessionTokens | null> {
       accessTokenExpiresAt: res.data.data.accessTokenExpiresAt,
     };
     store.dispatch(tokensRefreshed(tokens));
+    await waitUntilPersisted('auth', 'user', tokens.refreshToken);
     return tokens;
   } catch {
     return null;

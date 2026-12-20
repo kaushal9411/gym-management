@@ -158,6 +158,8 @@ export interface PaymentLinkDto {
   paymentLinkId: string;
   notifiedEmail: boolean;
   notifiedSms: boolean;
+  /** True when the member already had an open link for the same dues, so that one was sent again instead of creating a second. */
+  reused: boolean;
 }
 
 export interface ResendPaymentLinkNotificationInput {

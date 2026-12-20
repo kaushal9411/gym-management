@@ -126,7 +126,7 @@ export function MemberCard({ member: m, index, variant, selected, onToggleSelect
       ) : null}
       {outstanding > 0 && !m.deletedAt ? (
         <Button variant="outline" size="sm" className="min-w-[112px] flex-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" asChild>
-          <Link href={`/members/${m.id}`}>
+          <Link href={`/members/${m.id}?sendLink=1`}>
             <Wallet className="size-3.5" /> Pay link
           </Link>
         </Button>

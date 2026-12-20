@@ -157,6 +157,12 @@ class MemberPayment {
   final List<PaymentRefund> refunds;
   final double totalRefunded;
 
+  /// A payment link that was sent and is still waiting for the member. The
+  /// member's own unfinished checkout (`order_…`) is PENDING too, but no link
+  /// was sent for it.
+  bool get isOpenLink =>
+      status == 'PENDING' && (reference?.startsWith('plink_') ?? false);
+
   /// What's still refundable — the backend rejects a refund beyond this.
   double get refundableAmount => finalAmount - totalRefunded;
 

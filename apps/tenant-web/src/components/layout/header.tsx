@@ -19,7 +19,7 @@ export function Header() {
   const dispatch = useAppDispatch();
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-background/95 px-4 shadow-xs backdrop-blur-md supports-backdrop-filter:bg-background/80 md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-1 border-b sm:gap-3 bg-background/95 px-2 shadow-xs sm:px-4 backdrop-blur-md supports-backdrop-filter:bg-background/80 md:px-6">
       <Button
         variant="ghost"
         size="icon"
@@ -32,7 +32,7 @@ export function Header() {
 
       <PortalBreadcrumbs />
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
         <GlobalSearch />
         <QuickActionsMenu />
         <DownloadAppButton />

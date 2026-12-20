@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Building2, FileText, Fingerprint, Globe, HeartPulse, IdCard, MapPin, PhoneCall, QrCode, ShieldCheck, StickyNote, User, UserPlus, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -35,8 +35,7 @@ import { MemberPaymentPanel } from '@/features/members/components/detail/member-
 import { MemberProgressCard } from '@/features/members/components/detail/member-progress-card';
 import { MemberStatTiles } from '@/features/members/components/detail/member-stat-tiles';
 import { MemberUsagePanel } from '@/features/members/components/detail/member-usage-panel';
-import { toFinanceError, useCreatePaymentLink } from '@/features/finance/hooks/use-finance';
-import { useCurrencySymbol } from '@/lib/currency';
+import { SendPaymentLinkDialog } from '@/features/members/components/detail/send-payment-link-dialog';
 import { MemberWorkoutCard } from '@/features/workouts/components/member-workout-card';
 import { MemberDietCard } from '@/features/diet/components/member-diet-card';
 import { MemberMeasurementsCard } from '@/features/measurements/components/member-measurements-card';
@@ -172,6 +171,8 @@ const notesTextareaClassName =
 
 export default function MemberDetailPage() {
   const params = useParams<{ memberId: string }>();
+  const router = useRouter();
+  const askedToSendLink = useSearchParams().get('sendLink') === '1';
   const { hasPermission } = usePermissions();
   // Module kill switches: a block whose module is off is not rendered, so it fires no request.
   const flags = useFeatureFlagSet();
@@ -199,8 +200,6 @@ export default function MemberDetailPage() {
   const manualCheckOut = useManualCheckOut();
   const logGuestVisit = useLogGuestVisit();
   const logPtSession = useLogPtSession();
-  const createPaymentLink = useCreatePaymentLink();
-  const currencySymbol = useCurrencySymbol();
 
   const canUpdate = hasPermission('members:update');
   const canDelete = hasPermission('members:delete');
@@ -248,6 +247,17 @@ export default function MemberDetailPage() {
     return () => clearTimeout(timer);
   }, [member.data]);
 
+  // "Pay link" on the member list and the dashboard lands here with ?sendLink=1 — open the window straight away, once.
+  React.useEffect(() => {
+    if (!member.data || !askedToSendLink) return;
+    if (canSendLink && !member.data.deletedAt && Number(member.data.outstandingAmount) > 0) setConfirmLink(true);
+    router.replace(`/members/${memberId}`, { scroll: false });
+  }, [member.data, askedToSendLink, canSendLink, memberId, router]);
+
+  if (member.isError) {
+    return <p className="text-sm text-destructive">Couldn&apos;t load this member — try refreshing.</p>;
+  }
+
   if (member.isPending || !form) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
@@ -255,10 +265,6 @@ export default function MemberDetailPage() {
         <Skeleton className="h-64 w-full" />
       </div>
     );
-  }
-
-  if (member.isError) {
-    return <p className="text-sm text-destructive">Couldn&apos;t load this member — try refreshing.</p>;
   }
 
   const data = member.data;
@@ -475,26 +481,6 @@ export default function MemberDetailPage() {
     setConfirmCancel(false);
   };
 
-  const handleSendLink = () => {
-    createPaymentLink.mutate(
-      {
-        memberId,
-        membershipId: data.currentMembership?.id,
-        branchId: data.branch.id,
-        amount: Number(data.outstandingAmount),
-        notifyEmail: Boolean(data.email),
-        notifySms: Boolean(data.phone),
-      },
-      {
-        onSuccess: (result) => {
-          setConfirmLink(false);
-          toast.success(`Payment link sent. ${result.shortUrl}`);
-        },
-        onError: (err) => toast.error(toFinanceError(err).message),
-      },
-    );
-  };
-
   return (
     <div className="w-full space-y-5">
       <Button variant="ghost" size="sm" asChild>
@@ -554,8 +540,10 @@ export default function MemberDetailPage() {
 
       {canUpdate ? <UnsavedChangesBar isDirty={isDirty} saving={updateMember.isPending} onSave={handleSave} onCancel={handleCancel} /> : null}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[320px_minmax(0,1fr)_370px]">
-        <div className="order-2 space-y-5 lg:order-none lg:col-start-1 lg:row-start-1 xl:col-start-2 [&>div]:overflow-hidden [&>div]:transition-shadow [&>div]:hover:shadow-md [&>div>div:first-child]:bg-gradient-to-r [&>div>div:first-child]:border-b [&>div>div:first-child]:from-primary/10 [&>div>div:first-child]:to-transparent [&>div>div:nth-child(2)]:pt-5">
+      {/* Phone/tablet: one column. Laptop: the side cards stack under the panels on the right. Wide screens: three columns.
+          Only the three-column layout is sticky — with a second row below, a sticky column slides over it and hides its cards. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[320px_minmax(0,1fr)_370px] 2xl:grid-rows-none">
+        <div className="order-2 space-y-5 lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1 2xl:col-start-2 2xl:row-span-1 [&>div]:overflow-hidden [&>div]:transition-shadow [&>div]:hover:shadow-md [&>div>div:first-child]:bg-gradient-to-r [&>div>div:first-child]:border-b [&>div>div:first-child]:from-primary/10 [&>div>div:first-child]:to-transparent [&>div>div:nth-child(2)]:pt-5">
       <Card>
         <CardHeader className="border-b px-5 py-3.5" style={cardHeaderStyle('primary')}>
           <CardTitle className="flex items-center gap-3 text-base">
@@ -1036,7 +1024,7 @@ export default function MemberDetailPage() {
 
         </div>
 
-        <div className="order-1 space-y-5 lg:order-none lg:col-start-2 lg:row-start-1 xl:col-start-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pb-2 [scrollbar-width:thin]">
+        <div className="order-1 space-y-5 lg:order-none lg:col-start-2 lg:row-start-1 2xl:sticky 2xl:top-20 2xl:col-start-3 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pb-2 [scrollbar-width:thin]">
           {attendanceOn ? (
             <MemberAttendancePanel
               memberId={memberId}
@@ -1061,7 +1049,7 @@ export default function MemberDetailPage() {
           <MemberUsagePanel data={data} />
         </div>
 
-        <div className="order-3 grid gap-5 sm:grid-cols-2 lg:order-none lg:col-span-2 lg:grid-cols-3 xl:col-span-1 xl:col-start-1 xl:row-start-1 xl:grid-cols-1 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:pb-2 [scrollbar-width:thin] [&_.justify-between]:flex-col [&_.justify-between]:items-start [&>div]:overflow-hidden [&>div]:transition-shadow [&>div]:hover:shadow-md [&>div>div:first-child]:bg-gradient-to-r [&>div>div:first-child]:border-b [&>div>div:first-child]:from-primary/10 [&>div>div:first-child]:to-transparent [&>div>div:nth-child(2)]:pt-5">
+        <div className="order-3 grid gap-5 sm:grid-cols-2 lg:order-none lg:col-start-2 lg:row-start-2 lg:grid-cols-1 2xl:sticky 2xl:top-20 2xl:col-start-1 2xl:row-start-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pb-2 [scrollbar-width:thin] [&_.justify-between]:flex-col [&_.justify-between]:items-start [&>div]:overflow-hidden [&>div]:transition-shadow [&>div]:hover:shadow-md [&>div>div:first-child]:bg-gradient-to-r [&>div>div:first-child]:border-b [&>div>div:first-child]:from-primary/10 [&>div>div:first-child]:to-transparent [&>div>div:nth-child(2)]:pt-5">
           <MemberProgressCard data={data} />
       <Card>
         <CardHeader className="border-b px-5 py-3.5" style={cardHeaderStyle('violet')}>
@@ -1241,15 +1229,7 @@ export default function MemberDetailPage() {
         onConfirm={handleCancelMembership}
       />
 
-      <ConfirmDialog
-        open={confirmLink}
-        onOpenChange={setConfirmLink}
-        title="Send payment link?"
-        description={`Sends ${data.name} a Razorpay payment link for ${currencySymbol}${Number(data.outstandingAmount).toLocaleString()} by ${[data.email ? 'email' : null, data.phone ? 'SMS' : null].filter(Boolean).join(' and ') || 'email/SMS'}.`}
-        confirmLabel="Send link"
-        loading={createPaymentLink.isPending}
-        onConfirm={handleSendLink}
-      />
+      <SendPaymentLinkDialog data={data} open={confirmLink} onOpenChange={setConfirmLink} />
 
       <ConfirmDialog
         open={confirmErase}

@@ -107,22 +107,29 @@ export class AdminTenantBillingService {
 
     let payment = existing;
     if (existing && existing.status === 'PENDING' && existing.gatewayReference) {
-      const link = await fetchPaymentLink(existing.gatewayReference);
-      await adminAuditLogRepository.record({
-        adminUserId,
-        actorRole: adminRole,
-        action: 'admin.tenant_payment_link_created',
-        entityType: 'Tenant',
-        entityId: this.tenantId,
-      });
-      return { paymentId: existing.id, invoiceId: invoice.id, shortUrl: link.shortUrl, status: existing.status };
+      const link = existing.gatewayReference.startsWith('plink_') ? await fetchPaymentLink(existing.gatewayReference) : null;
+      if (link?.status === 'paid') {
+        await this.applyWebhookOutcome(existing.id, 'paid', link.razorpayPaymentId ?? undefined);
+        throw new ConflictError(ErrorCode.CONFLICT, 'This invoice has already been paid.');
+      }
+      // An expired or cancelled link can't be paid any more — fall through and create a fresh one instead of handing out a dead URL.
+      if (link && link.status !== 'expired' && link.status !== 'cancelled') {
+        await adminAuditLogRepository.record({
+          adminUserId,
+          actorRole: adminRole,
+          action: 'admin.tenant_payment_link_created',
+          entityType: 'Tenant',
+          entityId: this.tenantId,
+        });
+        return { paymentId: existing.id, invoiceId: invoice.id, shortUrl: link.shortUrl, status: existing.status };
+      }
     }
 
     const idempotencyKey = randomUUID();
     if (existing) {
       payment = await this.db.payment.update({
         where: { id: existing.id },
-        data: { status: 'PENDING', failureReason: null, idempotencyKey, provider: 'RAZORPAY', amount: invoice.total, currency: invoice.currency, metadata },
+        data: { status: 'PENDING', failureReason: null, idempotencyKey, gatewayReference: null, provider: 'RAZORPAY', amount: invoice.total, currency: invoice.currency, metadata },
       });
     } else {
       payment = await this.db.payment.create({
@@ -140,21 +147,28 @@ export class AdminTenantBillingService {
       });
     }
 
-    const link = await createPaymentLink({
-      amountInSmallestUnit: Math.round(Number(invoice.total) * 100),
-      currency: invoice.currency,
-      description: `${await getPlatformName()} invoice ${invoice.invoiceNumber}`,
-      referenceId: invoice.invoiceNumber,
-      customerName: owner.name,
-      customerEmail: owner.email,
-      customerContact: owner.phone ?? undefined,
-      notifyEmail: true,
-      // Razorpay only sends the channels it's actually told to — notify by
-      // SMS too whenever the owner has a phone on file, so "send the
-      // payment link on mobile and email" doesn't silently stay email-only.
-      notifySms: Boolean(owner.phone),
-      notes: { platformPaymentId: payment!.id, tenantId: this.tenantId },
-    });
+    let link;
+    try {
+      link = await createPaymentLink({
+        amountInSmallestUnit: Math.round(Number(invoice.total) * 100),
+        currency: invoice.currency,
+        description: `${await getPlatformName()} invoice ${invoice.invoiceNumber}`,
+        // Fresh per attempt: Razorpay refuses a reference it has seen before, which broke every second try for the same invoice.
+        referenceId: idempotencyKey,
+        customerName: owner.name,
+        customerEmail: owner.email,
+        customerContact: owner.phone ?? undefined,
+        notifyEmail: true,
+        // Razorpay only sends the channels it's actually told to — notify by
+        // SMS too whenever the owner has a phone on file, so "send the
+        // payment link on mobile and email" doesn't silently stay email-only.
+        notifySms: Boolean(owner.phone),
+        notes: { platformPaymentId: payment!.id, tenantId: this.tenantId },
+      });
+    } catch (err) {
+      await this.db.payment.update({ where: { id: payment!.id }, data: { status: 'FAILED', failureReason: (err as Error).message } });
+      throw err;
+    }
     await this.db.payment.update({ where: { id: payment!.id }, data: { gatewayReference: link.id } });
 
     await adminAuditLogRepository.record({

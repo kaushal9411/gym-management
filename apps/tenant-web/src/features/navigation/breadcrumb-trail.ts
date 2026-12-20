@@ -10,6 +10,7 @@ export interface BreadcrumbCrumb {
 function labelFor(segment: string): string {
   const match = NAV_ITEMS.find((item) => item.href === `/${segment}`);
   if (match) return match.label;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(segment)) return 'Details'; // a record id means nothing to the reader
   return segment
     .split('-')
     .map((word) => word[0]?.toUpperCase() + word.slice(1))

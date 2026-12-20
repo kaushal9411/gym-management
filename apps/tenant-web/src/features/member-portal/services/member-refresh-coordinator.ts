@@ -1,5 +1,6 @@
 import axios from 'axios';
 
+import { newestRefreshToken, waitUntilPersisted, withCrossTabLock } from '@/lib/cross-tab-session';
 import { getActiveStore } from '@/store';
 import { getCurrentTenantSlug } from '@/features/auth/utils/tenant-detection';
 import { memberTokensRefreshed } from '../store/member-auth-slice';
@@ -19,7 +20,7 @@ interface RefreshResponseBody {
 let inFlightRefresh: Promise<MemberSessionTokens | null> | null = null;
 
 export async function refreshMemberAccessToken(): Promise<MemberSessionTokens | null> {
-  inFlightRefresh ??= performRefresh().finally(() => {
+  inFlightRefresh ??= withCrossTabLock('memberAuth-refresh', performRefresh).finally(() => {
     inFlightRefresh = null;
   });
   return inFlightRefresh;
@@ -27,8 +28,9 @@ export async function refreshMemberAccessToken(): Promise<MemberSessionTokens | 
 
 async function performRefresh(): Promise<MemberSessionTokens | null> {
   const store = getActiveStore();
-  const refreshToken = store?.getState().memberAuth.refreshToken;
-  if (!store || !refreshToken) return null;
+  const session = store?.getState().memberAuth;
+  if (!store || !session?.refreshToken) return null;
+  const refreshToken = newestRefreshToken('memberAuth', 'member', session.member?.id, session.refreshToken);
 
   try {
     const slug = getCurrentTenantSlug();
@@ -40,6 +42,7 @@ async function performRefresh(): Promise<MemberSessionTokens | null> {
     if (!res.data.success || !res.data.data) return null;
 
     store.dispatch(memberTokensRefreshed(res.data.data));
+    await waitUntilPersisted('memberAuth', 'member', res.data.data.refreshToken);
     return res.data.data;
   } catch {
     return null;

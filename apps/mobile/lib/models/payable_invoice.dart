@@ -1,6 +1,6 @@
 import 'payments_analytics.dart' show jsonMoney;
 
-/// An UNPAID / PARTIALLY_PAID invoice offered as web's "Invoice (optional)"
+/// An UNPAID / PARTIALLY_PAID / OVERDUE invoice offered as web's "Invoice (optional)"
 /// step on the Record payment screen. Read from `GET /invoices?memberId=`
 /// (perm `finance:invoice-view`) through the payments repository so the
 /// Invoices feature's own model stays untouched.

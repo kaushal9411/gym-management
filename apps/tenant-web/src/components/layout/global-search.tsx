@@ -44,7 +44,7 @@ export function GlobalSearch() {
   const hasResults = navMatches.length > 0 || groups.length > 0;
 
   return (
-    <div className="relative hidden w-full max-w-sm md:block">
+    <div className="relative hidden w-full min-w-0 max-w-sm md:block">
       <SearchBar
         value={query}
         onChange={(e) => setQuery(e.target.value)}

@@ -272,9 +272,43 @@ export class MemberPaymentRepository {
     });
   }
 
+  /** Online payments still waiting for money that cover the same dues (same invoice or same membership), newest first. */
+  async findPendingOnline(tenantId: string, memberId: string, target: { invoiceId?: string | null; membershipId?: string | null }): Promise<MemberPaymentDetailRow[]> {
+    const same: Prisma.MemberPaymentWhereInput[] = [];
+    if (target.invoiceId) same.push({ invoiceId: target.invoiceId });
+    if (target.membershipId) same.push({ membershipId: target.membershipId });
+    if (same.length === 0) same.push({ invoiceId: null, membershipId: null });
+    return this.db.memberPayment.findMany({
+      where: { tenantId, memberId, method: 'ONLINE_GATEWAY', status: 'PENDING', OR: same },
+      include: DETAIL_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Moves a payment to a new status only if it is still in one of `from` — the webhook, "Check status" and a page polling can all resolve the same payment at once, and only one may win. */
+  async transition(
+    tenantId: string,
+    id: string,
+    from: Prisma.MemberPaymentGetPayload<object>['status'][],
+    data: { status: Prisma.MemberPaymentGetPayload<object>['status']; transactionReference?: string },
+  ): Promise<boolean> {
+    const { count } = await this.db.memberPayment.updateMany({ where: { tenantId, id, status: { in: from } }, data });
+    return count === 1;
+  }
+
   async create(data: Prisma.MemberPaymentUncheckedCreateInput): Promise<MemberPaymentDetailRow> {
-    const payment = await this.db.memberPayment.create({ data });
-    return (await this.findById(data.tenantId, payment.id))!;
+    // The number is picked before the insert, so two payments at the same moment can pick the same one — the loser takes the next.
+    let paymentNumber = data.paymentNumber;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const payment = await this.db.memberPayment.create({ data: { ...data, paymentNumber } });
+        return (await this.findById(data.tenantId, payment.id))!;
+      } catch (error) {
+        const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (!taken || attempt >= 4) throw error;
+        paymentNumber = await this.nextPaymentNumber(data.tenantId);
+      }
+    }
   }
 
   async update(id: string, data: Omit<Prisma.MemberPaymentUncheckedUpdateInput, 'tenantId'>): Promise<void> {

@@ -93,7 +93,7 @@ export default function InvoicesPage() {
             ) : visible.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No invoices match this filter.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="border-b text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">

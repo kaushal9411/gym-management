@@ -152,6 +152,8 @@ export interface PaymentLinkResult {
   paymentLinkId: string;
   notifiedEmail: boolean;
   notifiedSms: boolean;
+  /** The member already had an open link for the same dues — that one was sent again. */
+  reused: boolean;
 }
 
 export type NotifyMedium = 'email' | 'sms';

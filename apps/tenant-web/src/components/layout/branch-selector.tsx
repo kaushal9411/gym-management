@@ -25,10 +25,10 @@ export function BranchSelector() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-2">
+        <Button variant="outline" size="sm" className="gap-2" title={currentBranch?.name}>
           <Building2 className="size-4" />
-          <span className="max-w-32 truncate">{currentBranch?.name ?? 'Select branch'}</span>
-          <ChevronsUpDown className="size-3.5 text-muted-foreground" />
+          <span className="max-w-32 truncate max-md:sr-only">{currentBranch?.name ?? 'Select branch'}</span>
+          <ChevronsUpDown className="size-3.5 text-muted-foreground max-sm:hidden" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

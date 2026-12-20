@@ -93,7 +93,7 @@ export default function RecordPaymentPage() {
   // on either channel (Online or Offline); picking one prefills the amount
   // with what's still due.
   const invoices = useInvoiceList({ page: 1, limit: 20, memberId: member?.id, sortBy: 'createdAt', sortDir: 'desc' });
-  const outstandingInvoices = (invoices.data?.items ?? []).filter((i) => i.status === 'UNPAID' || i.status === 'PARTIALLY_PAID');
+  const outstandingInvoices = (invoices.data?.items ?? []).filter((i) => i.status === 'UNPAID' || i.status === 'PARTIALLY_PAID' || i.status === 'OVERDUE');
   const selectedInvoice = useInvoice(selectedInvoiceId || null);
 
   React.useEffect(() => {
@@ -170,7 +170,7 @@ export default function RecordPaymentPage() {
         onSuccess: (result) => {
           setLinkResult(result);
           setLinkStatus('PENDING');
-          toast.success('Payment link generated.');
+          toast.success(result.reused ? 'This member already had an open link, so we used the same one.' : 'Payment link generated.');
         },
         onError: (err) => setError(toFinanceError(err).message),
       },
@@ -179,8 +179,12 @@ export default function RecordPaymentPage() {
 
   const copyLink = async () => {
     if (!linkResult) return;
-    await navigator.clipboard.writeText(linkResult.shortUrl);
-    toast.success('Link copied to clipboard.');
+    try {
+      await navigator.clipboard.writeText(linkResult.shortUrl);
+      toast.success('Link copied to clipboard.');
+    } catch {
+      toast.error('Could not copy. Select the link and copy it yourself.');
+    }
   };
 
   const checkStatus = () => {

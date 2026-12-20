@@ -13,7 +13,7 @@ import { MemberDietPlanRepository } from '../../diet/repositories/member-diet-pl
 import { MemberPaymentRepository } from '../../finance/repositories/member-payment.repository';
 import { MemberInvoiceService } from '../../finance/services/member-invoice.service';
 import { MemberPaymentService } from '../../finance/services/member-payment.service';
-import { createOrder, verifyOrderPaymentSignature } from '../../finance/services/razorpay-gateway.service';
+import { createOrder, fetchOrder, verifyOrderPaymentSignature } from '../../finance/services/razorpay-gateway.service';
 import { MeasurementService } from '../../measurements/services/measurement.service';
 import { MemberRepository } from '../../members/repositories/member.repository';
 import { MembershipRepository } from '../../members/repositories/membership.repository';
@@ -123,6 +123,9 @@ export class MemberPortalService {
       return { requiresPayment: false };
     }
 
+    const open = await this.reopenCheckout(memberId, { membershipId: current.id }, price.finalPrice);
+    if (open) return open;
+
     const paymentNumber = await this.payments.nextPaymentNumber(this.tenantId);
     const payment = await this.payments.create({
       tenantId: this.tenantId,
@@ -141,22 +144,55 @@ export class MemberPortalService {
       recordedBy: null,
     });
 
-    const order = await createOrder({
-      amountInSmallestUnit: Math.round(price.finalPrice * 100),
-      currency: 'INR',
-      receipt: payment.paymentNumber,
-      notes: { memberPaymentId: payment.id, tenantId: this.tenantId },
-    });
-    await this.payments.update(payment.id, { transactionReference: order.id });
+    return this.openCheckout(payment, price.finalPrice);
+  }
 
-    return {
-      requiresPayment: true,
-      paymentId: payment.id,
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: (await getRazorpayKeyId())!,
-    };
+  private async checkoutFor(paymentId: string, order: { id: string; amount: number; currency: string }): Promise<RenewalCheckoutResult> {
+    return { requiresPayment: true, paymentId, orderId: order.id, amount: order.amount, currency: order.currency, keyId: (await getRazorpayKeyId())! };
+  }
+
+  /** Creates the Razorpay order for a PENDING payment; if that fails the payment is dropped so the member can simply try again. */
+  private async openCheckout(payment: { id: string; paymentNumber: string }, amount: number): Promise<RenewalCheckoutResult> {
+    let order;
+    try {
+      order = await createOrder({
+        amountInSmallestUnit: Math.round(amount * 100),
+        currency: 'INR',
+        receipt: payment.paymentNumber,
+        notes: { memberPaymentId: payment.id, tenantId: this.tenantId },
+      });
+    } catch (err) {
+      await this.payments.transition(this.tenantId, payment.id, ['PENDING'], { status: 'FAILED' });
+      throw err;
+    }
+    await this.payments.update(payment.id, { transactionReference: order.id });
+    return this.checkoutFor(payment.id, order);
+  }
+
+  /**
+   * Online payments already waiting for the same dues. A checkout the member closed is opened again (a Razorpay order stays
+   * payable), and a link the gym had sent for an invoice is cancelled because the member is paying it here instead — before
+   * this, either one blocked the member from ever paying that invoice. A renewal (no invoice) only looks at its own checkouts.
+   */
+  private async reopenCheckout(memberId: string, target: { invoiceId?: string; membershipId?: string | null }, amount: number): Promise<RenewalCheckoutResult | null> {
+    for (const pending of await this.payments.findPendingOnline(this.tenantId, memberId, target)) {
+      const ownCheckout = pending.transactionReference?.startsWith('order_') ?? false;
+      const sameDues = (pending.invoiceId ?? null) === (target.invoiceId ?? null);
+      if (target.invoiceId ? ownCheckout && !sameDues : !ownCheckout || !sameDues) continue;
+
+      const { status } = await this.paymentService.refreshOnlinePayment(pending, { notify: false });
+      if (status === 'SUCCESS') throw new ConflictError(ErrorCode.CONFLICT, 'This has already been paid. Refresh the page to see it.');
+      if (status !== 'PENDING') continue;
+      if (ownCheckout) {
+        const order = await fetchOrder(pending.transactionReference!);
+        if (order.status === 'paid') {
+          throw new ConflictError(ErrorCode.CONFLICT, 'Your payment was received but is not confirmed yet. Please contact the front desk.');
+        }
+        if (order.amount === Math.round(amount * 100)) return this.checkoutFor(pending.id, order);
+      }
+      await this.paymentService.cancelOnlinePayment(pending);
+    }
+    return null;
   }
 
   /**
@@ -174,7 +210,7 @@ export class MemberPortalService {
   async verifyRenewalCheckout(memberId: string, paymentId: string, input: VerifyRenewalCheckoutInput): Promise<VerifyRenewalCheckoutResult> {
     const payment = await this.payments.findById(this.tenantId, paymentId);
     if (!payment || payment.member.id !== memberId) throw new NotFoundError('Payment not found.');
-    if (payment.status === 'SUCCESS' || payment.status === 'FAILED') return { status: payment.status };
+    if (payment.status === 'SUCCESS') return { status: 'SUCCESS' }; // FAILED goes on: a slow checkout may have been given up on, and the signature below proves the money arrived
     if (payment.transactionReference !== input.razorpayOrderId) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'This payment does not match the order being verified.', 400);
     }
@@ -226,16 +262,20 @@ export class MemberPortalService {
     if (invoice.status === 'PAID' || invoice.status === 'CANCELLED') {
       throw new ConflictError(ErrorCode.CONFLICT, 'This invoice is already settled.');
     }
+    const amount = Number(invoice.totalAmount);
+    const open = await this.reopenCheckout(memberId, { invoiceId, membershipId: invoice.membershipId }, amount);
+    if (open) return open;
     const existing = await this.payments.findActiveByInvoice(this.tenantId, invoiceId);
     if (existing) throw new ConflictError(ErrorCode.CONFLICT, 'This invoice already has a payment in progress.');
 
-    const amount = Number(invoice.totalAmount);
     const paymentNumber = await this.payments.nextPaymentNumber(this.tenantId);
     const payment = await this.payments.create({
       tenantId: this.tenantId,
       paymentNumber,
       memberId,
       invoiceId,
+      // A plan's balance invoice: without its membership the payment would not count towards the plan and the due would come back.
+      membershipId: invoice.membershipId ?? undefined,
       branchId: invoice.branchId,
       amount,
       discount: 0,
@@ -248,22 +288,7 @@ export class MemberPortalService {
       recordedBy: null,
     });
 
-    const order = await createOrder({
-      amountInSmallestUnit: Math.round(amount * 100),
-      currency: 'INR',
-      receipt: payment.paymentNumber,
-      notes: { memberPaymentId: payment.id, tenantId: this.tenantId },
-    });
-    await this.payments.update(payment.id, { transactionReference: order.id });
-
-    return {
-      requiresPayment: true,
-      paymentId: payment.id,
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: (await getRazorpayKeyId())!,
-    };
+    return this.openCheckout(payment, amount);
   }
 
   /**
@@ -279,7 +304,7 @@ export class MemberPortalService {
   async verifyInvoicePaymentCheckout(memberId: string, invoiceId: string, paymentId: string, input: VerifyRenewalCheckoutInput): Promise<VerifyRenewalCheckoutResult> {
     const payment = await this.payments.findById(this.tenantId, paymentId);
     if (!payment || payment.member.id !== memberId || payment.invoiceId !== invoiceId) throw new NotFoundError('Payment not found.');
-    if (payment.status === 'SUCCESS' || payment.status === 'FAILED') return { status: payment.status };
+    if (payment.status === 'SUCCESS') return { status: 'SUCCESS' }; // FAILED goes on: a slow checkout may have been given up on, and the signature below proves the money arrived
     if (payment.transactionReference !== input.razorpayOrderId) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'This payment does not match the order being verified.', 400);
     }

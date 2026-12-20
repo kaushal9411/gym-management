@@ -113,7 +113,7 @@ export function InvoicesTable({
           ) : null}
         </h2>
       </div>
-      <div className="overflow-x-auto px-3 pb-3 sm:px-4">
+      <div className="relative overflow-x-auto px-3 pb-3 sm:px-4">
         {error && !data ? (
           <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
             Couldn&apos;t load invoices.

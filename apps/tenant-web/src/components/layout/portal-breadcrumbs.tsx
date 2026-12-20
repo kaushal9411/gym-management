@@ -26,8 +26,8 @@ export function PortalBreadcrumbs() {
   if (trail.length === 0) return null;
 
   return (
-    <Breadcrumb className="hidden sm:block">
-      <BreadcrumbList>
+    <Breadcrumb className="hidden sm:block md:hidden lg:block">
+      <BreadcrumbList className="flex-nowrap whitespace-nowrap">
         {trail.map((crumb, index) => (
           <React.Fragment key={`${index}-${crumb.label}`}>
             {index > 0 && <BreadcrumbSeparator />}

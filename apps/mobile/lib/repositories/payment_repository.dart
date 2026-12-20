@@ -195,8 +195,8 @@ class PaymentRepository {
     }
   }
 
-  /// Web's "Invoice (optional)" step: the member's UNPAID / PARTIALLY_PAID
-  /// invoices (latest 20, filtered on the device like web). Needs
+  /// Web's "Invoice (optional)" step: the member's UNPAID / PARTIALLY_PAID /
+  /// OVERDUE invoices (latest 20, filtered on the device like web). Needs
   /// `finance:invoice-view` — callers treat a failure as "no invoices".
   Future<List<PayableInvoice>> outstandingInvoices(String memberId) async {
     try {
@@ -215,7 +215,10 @@ class PaymentRepository {
       return items
           .whereType<Map<String, dynamic>>()
           .map(PayableInvoice.fromJson)
-          .where((i) => i.status == 'UNPAID' || i.status == 'PARTIALLY_PAID')
+          .where(
+            (i) => const {'UNPAID', 'PARTIALLY_PAID', 'OVERDUE'}
+                .contains(i.status),
+          )
           .toList();
     } on DioException catch (e) {
       throw _mapError(e);

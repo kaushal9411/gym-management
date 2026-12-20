@@ -110,6 +110,8 @@ class FinanceRepository {
           if (notifyEmail != null) 'notifyEmail': notifyEmail,
           if (notifySms != null) 'notifySms': notifySms,
         },
+        // The server waits and retries when Razorpay is busy.
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
       );
       return PaymentLinkResult.fromJson(
         response.data!['data'] as Map<String, dynamic>,

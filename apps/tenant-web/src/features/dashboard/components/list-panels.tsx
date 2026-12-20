@@ -201,8 +201,8 @@ export function OutstandingPanel() {
                   </p>
                 </div>
                 <b className="tabular-nums" style={{ color: 'var(--destructive)' }}>{formatMoney(symbol, inv.totalAmount)}</b>
-                <Button asChild size="icon" variant="outline" className="size-8" title="Open member to send a payment link">
-                  <Link href={`/members/${inv.member.id}`}>
+                <Button asChild size="icon" variant="outline" className="size-8" title="Send a payment link">
+                  <Link href={`/members/${inv.member.id}?sendLink=1`} aria-label={`Send a payment link to ${inv.member.name}`}>
                     <Send className="size-3.5" />
                   </Link>
                 </Button>

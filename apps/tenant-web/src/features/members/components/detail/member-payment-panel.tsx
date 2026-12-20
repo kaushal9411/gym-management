@@ -8,7 +8,7 @@ import { CheckCircle2, Clock, Send, Wallet } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useVerifyPaymentStatus } from '@/features/finance/hooks/use-finance';
+import { toFinanceError, useVerifyPaymentStatus } from '@/features/finance/hooks/use-finance';
 import type { MemberPaymentStatus } from '@/features/finance/types';
 import type { MemberDetail } from '@/features/members/types';
 import { useCurrencySymbol } from '@/lib/currency';
@@ -31,33 +31,42 @@ export function MemberPaymentPanel({ data, canSendLink, onSendLink }: { data: Me
   const { items, totalPaid, due, totalBilled, payments } = useMemberMoney(data.id, data.outstandingAmount);
   const queryClient = useQueryClient();
   const verify = useVerifyPaymentStatus();
-  const pendingLinks = items.filter((p) => p.status === 'PENDING' && p.method === 'ONLINE_GATEWAY');
-  const pendingIds = pendingLinks.map((p) => p.id).join(',');
+  const [checking, setChecking] = React.useState(false);
+  const pendingOnline = items.filter((p) => p.status === 'PENDING' && p.method === 'ONLINE_GATEWAY');
+  // A member's own unfinished checkout is also PENDING but no link was sent for it, so it must not hide the send button.
+  const pendingLinks = pendingOnline.filter((p) => p.transactionReference?.startsWith('plink_'));
+  const pendingIds = pendingOnline.map((p) => p.id).join(',');
 
   // Razorpay's webhook can't reach a local dev machine (and can be delayed anywhere), so ask Razorpay directly while a link is unpaid.
   const checkPending = React.useCallback(
-    (announce: boolean) => {
-      if (!pendingIds) return;
+    async (announce: boolean) => {
+      if (!pendingIds || (!announce && document.hidden)) return;
+      if (announce) setChecking(true);
+      // One after another: Razorpay refuses quick bursts of requests.
+      let waiting = false;
+      let failure: unknown = null;
       for (const id of pendingIds.split(',')) {
-        verify.mutate(id, {
-          onSuccess: (result) => {
-            // The "Payment received" toast itself comes from the realtime `payment:updated` event the API emits.
-            if (result.status !== 'PENDING') {
-              void queryClient.invalidateQueries({ queryKey: ['members'] });
-            } else if (announce) {
-              toast.message('Still waiting for the member to pay.');
-            }
-          },
-        });
+        try {
+          const result = await verify.mutateAsync(id);
+          // The "Payment received" toast itself comes from the realtime `payment:updated` event the API emits.
+          if (result.status === 'PENDING') waiting = true;
+          else void queryClient.invalidateQueries({ queryKey: ['members'] });
+        } catch (err) {
+          failure = err;
+        }
       }
+      if (!announce) return;
+      setChecking(false);
+      if (failure) toast.error(toFinanceError(failure).message);
+      else if (waiting) toast.message('Still waiting for the member to pay.');
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `verify.mutate` is stable; depending on the whole mutation object would restart the interval every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `verify.mutateAsync` is stable; depending on the whole mutation object would restart the interval every render.
     [pendingIds, queryClient],
   );
   React.useEffect(() => {
     if (!pendingIds) return;
-    checkPending(false);
-    const timer = setInterval(() => checkPending(false), 8000);
+    void checkPending(false);
+    const timer = setInterval(() => void checkPending(false), 15_000);
     return () => clearInterval(timer);
   }, [pendingIds, checkPending]);
 
@@ -102,9 +111,14 @@ export function MemberPaymentPanel({ data, canSendLink, onSendLink }: { data: Me
               {pendingLinks.length > 0 ? (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">Payment link sent, waiting for payment…</span>
-                  <Button type="button" size="sm" variant="outline" disabled={verify.isPending} onClick={() => checkPending(true)}>
-                    {verify.isPending ? 'Checking…' : 'Check status'}
+                  <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => void checkPending(true)}>
+                    {checking ? 'Checking…' : 'Check status'}
                   </Button>
+                  {canSendLink ? (
+                    <Button type="button" size="sm" variant="outline" onClick={onSendLink}>
+                      <Send className="size-3.5" /> Send again
+                    </Button>
+                  ) : null}
                 </div>
               ) : canSendLink ? (
                 <Button type="button" size="sm" className="mt-2.5" onClick={onSendLink}>

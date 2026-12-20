@@ -20,6 +20,7 @@ import '../../../core/utils/app_currency.dart';
 import '../../../bloc/session/session_cubit.dart';
 import '../../../bloc/session/session_state.dart';
 import '../../communications/presentation/send/send_flow_screen.dart';
+import '../../finance/presentation/widgets/send_payment_link_sheet.dart';
 import '../../../models/comm_audience.dart';
 import '../../../models/attendance_summary.dart';
 import '../../../models/body_measurement.dart';
@@ -36,7 +37,6 @@ import '../../../repositories/attendance_repository.dart';
 import '../../../repositories/body_measurement_repository.dart';
 import '../../../repositories/branch_repository.dart';
 import '../../../repositories/diet_plan_repository.dart';
-import '../../../repositories/finance_repository.dart';
 import '../../../repositories/payment_repository.dart';
 import '../../../repositories/member_repository.dart';
 import '../../../repositories/membership_plan_repository.dart';
@@ -87,6 +87,7 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
   List<StaffMember> _trainers = [];
   String? _error;
   bool _busy = false;
+  bool _checkingLinks = false;
   bool _uploadingPhoto = false;
 
   // Branch & trainer are edited independently of the member record, each
@@ -157,7 +158,7 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
     _load();
     _loadPickerOptions();
     _loadTracking();
-    _loadPayments();
+    _loadPayments().then((_) => _checkLinks());
     _loadGuestVisits();
   }
 
@@ -1366,27 +1367,43 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
     );
   }
 
-  Future<void> _sendPaymentLink(GymMember member, double due) async {
-    final ok = await _confirm(
-      title: 'Send payment link?',
-      content: 'Create a payment link for ${_money(due)} and send it to '
-          '${member.name}?',
-      confirmLabel: 'Send',
-    );
-    if (!ok) return;
-    await _runAction(
-      () async {
-        await getIt<FinanceRepository>().createPaymentLink(
-          memberId: member.id,
-          amount: due,
-          notifyEmail: member.email != null && member.email!.isNotEmpty,
-          notifySms: member.phone != null && member.phone!.isNotEmpty,
-        );
-        await _loadPayments();
-      },
-      reload: false,
-      successMessage: 'Payment link sent.',
-    );
+  Future<void> _sendPaymentLink(GymMember member) async {
+    await showSendPaymentLinkSheet(context, member);
+    // Also after closing without sending: "already paid" means the amount on
+    // screen is out of date.
+    if (!mounted) return;
+    await Future.wait([_load(), _loadPayments()]);
+  }
+
+  /// Asks the server whether the member's open online payments were paid
+  /// (web's "Check status"). [announce] is the button; without it the check
+  /// is silent. One after another — Razorpay refuses quick bursts.
+  Future<void> _checkLinks({bool announce = false}) async {
+    final open = _payments
+        .where((p) => p.status == 'PENDING' && p.method == 'ONLINE_GATEWAY')
+        .toList();
+    if (open.isEmpty || _checkingLinks || !mounted) return;
+    setState(() => _checkingLinks = true);
+    var changed = false;
+    String? message;
+    try {
+      for (final payment in open) {
+        final status = await getIt<PaymentRepository>().verify(payment.id);
+        if (status.isNotEmpty && status != 'PENDING') changed = true;
+        if (status == 'SUCCESS') message = 'Payment received!';
+      }
+      if (!changed) message = 'Still waiting for the member to pay.';
+    } on ApiException catch (e) {
+      message = e.detailedMessage;
+    } finally {
+      if (mounted) setState(() => _checkingLinks = false);
+    }
+    if (!mounted) return;
+    if (changed) await Future.wait([_load(), _loadPayments()]);
+    if (announce && message != null && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   int get _streak {
@@ -1814,7 +1831,7 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
             const SizedBox(height: 12),
             ShimmerButton(
               colors: const [Color(0xFFE11D48), Color(0xFFC026D3)],
-              onTap: _busy ? null : () => _sendPaymentLink(member, due),
+              onTap: _busy ? null : () => _sendPaymentLink(member),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2931,6 +2948,29 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                 ],
               ),
             ),
+          if (due > 0 && _payments.any((p) => p.isOpenLink)) ...[
+            Text(
+              'Payment link sent, waiting for payment…',
+              style: AppText.body(size: 12, color: AppColors.inkSoft),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: _checkingLinks
+                      ? null
+                      : () => _checkLinks(announce: true),
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: Text(_checkingLinks ? 'Checking…' : 'Check status'),
+                ),
+                TextButton.icon(
+                  onPressed: _busy ? null : () => _sendPaymentLink(member),
+                  icon: const Icon(Icons.send_rounded, size: 16),
+                  label: const Text('Send again'),
+                ),
+              ],
+            ),
+          ],
           if (shown.isEmpty)
             Text(
               'No payments recorded yet.',

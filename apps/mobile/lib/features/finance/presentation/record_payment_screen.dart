@@ -284,7 +284,12 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
           _linkResult = result;
           _linkStatus = 'PENDING';
         });
-        teamSnack(context, 'Payment link generated.');
+        teamSnack(
+          context,
+          result.reused
+              ? 'This member already had an open link, so we used the same one.'
+              : 'Payment link generated.',
+        );
       } else {
         final result = await repo.recordPayment(
           memberId: member.id,

@@ -79,9 +79,16 @@ export function useCreatePayment() {
 
 export function useCreatePaymentLink() {
   const invalidatePayments = useInvalidate('payments');
+  const invalidateInvoices = useInvalidate('invoices');
+  const invalidateMembers = useInvalidate('members');
   return useMutation({
     mutationFn: (payload: CreatePaymentLinkPayload) => financeService.createPaymentLink(payload),
-    onSuccess: invalidatePayments,
+    // Also after a refusal: "already paid" means what is on screen is out of date.
+    onSettled: () => {
+      invalidatePayments();
+      invalidateInvoices();
+      invalidateMembers();
+    },
   });
 }
 
@@ -112,7 +119,8 @@ export function useVerifyPaymentStatus() {
   const invalidateFinance = useInvalidate('finance');
   return useMutation({
     mutationFn: (id: string) => financeService.verifyPaymentStatus(id),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.status === 'PENDING') return; // nothing changed — pages poll this, and refetching every time made them flicker
       invalidatePayments();
       invalidateInvoices();
       invalidateFinance();

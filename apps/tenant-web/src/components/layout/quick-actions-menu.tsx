@@ -26,7 +26,7 @@ export function QuickActionsMenu() {
       <DropdownMenuTrigger asChild>
         <Button size="sm" className="gap-1.5">
           <Plus className="size-4" />
-          Quick Add
+          <span className="max-sm:sr-only">Quick Add</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

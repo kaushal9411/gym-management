@@ -1,5 +1,6 @@
 import axios from 'axios';
 
+import { newestRefreshToken, waitUntilPersisted, withCrossTabLock } from '@/lib/cross-tab-session';
 import { getActiveStore } from '@/store';
 import { tokensRefreshed } from '../store/auth-slice';
 import type { SessionTokens } from '../types';
@@ -16,7 +17,7 @@ interface RefreshResponseBody {
 let inFlightRefresh: Promise<SessionTokens | null> | null = null;
 
 export async function refreshAdminAccessToken(): Promise<SessionTokens | null> {
-  inFlightRefresh ??= performRefresh().finally(() => {
+  inFlightRefresh ??= withCrossTabLock('admin-auth-refresh', performRefresh).finally(() => {
     inFlightRefresh = null;
   });
   return inFlightRefresh;
@@ -24,8 +25,9 @@ export async function refreshAdminAccessToken(): Promise<SessionTokens | null> {
 
 async function performRefresh(): Promise<SessionTokens | null> {
   const store = getActiveStore();
-  const refreshToken = store?.getState().auth.refreshToken;
-  if (!store || !refreshToken) return null;
+  const session = store?.getState().auth;
+  if (!store || !session?.refreshToken) return null;
+  const refreshToken = newestRefreshToken('admin-auth', 'admin', session.admin?.id, session.refreshToken);
 
   try {
     const res = await refreshOnlyClient.post<RefreshResponseBody>('/admin/auth/refresh', { refreshToken });
@@ -37,6 +39,7 @@ async function performRefresh(): Promise<SessionTokens | null> {
       accessTokenExpiresAt: res.data.data.accessTokenExpiresAt,
     };
     store.dispatch(tokensRefreshed(tokens));
+    await waitUntilPersisted('admin-auth', 'admin', tokens.refreshToken);
     return tokens;
   } catch {
     return null;
