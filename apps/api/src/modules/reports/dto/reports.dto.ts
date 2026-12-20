@@ -146,6 +146,9 @@ export interface BranchPerformanceRow {
 }
 
 export interface ExpiringMembershipRow {
+  /** Database id + status, so the dashboard can message the member from the row (not exported). */
+  memberUuid: string;
+  memberStatus: string;
   memberCode: string;
   name: string;
   branch: string;

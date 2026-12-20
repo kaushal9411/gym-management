@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Activity, Clock, CreditCard, Send, UserCheck, UserPlus, Wallet } from 'lucide-react';
@@ -8,6 +9,9 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCurrentBranch } from '@/features/branch/hooks/use-branches';
+import { QuickMessageDialog } from '@/features/communications/components/quick/quick-message-dialog';
+import { useCanMessage } from '@/features/communications/hooks/use-can-message';
+import { isMessageable, type QuickTarget } from '@/features/communications/lib/quick-target';
 import { useInvoiceList } from '@/features/finance/hooks/use-finance';
 import { type Accent, PanelCard, accentVar, formatMoney, tint } from '@/features/members/components/detail/detail-ui';
 import { isPaginated, useRecentActivities, useReportData } from '@/features/reports/hooks/use-reports';
@@ -43,6 +47,8 @@ function Row({ index, children }: { index: number; children: React.ReactNode }) 
 }
 
 interface ExpiringRow {
+  memberUuid: string;
+  memberStatus: string;
   memberCode: string;
   name: string;
   plan: string;
@@ -54,12 +60,41 @@ export function ExpiringPanel() {
   const panels = useDashboardPanels();
   const { currentBranchId } = useCurrentBranch();
   const report = useReportData<ExpiringRow>('expiring-memberships', { limit: 6, branchId: currentBranchId ?? undefined }, panels.expiring);
+  const canMessage = useCanMessage();
+  const [messageTarget, setMessageTarget] = React.useState<QuickTarget | null>(null);
   if (!panels.expiring) return null;
 
   const rows = isPaginated(report.data) ? report.data.items : ((report.data as ExpiringRow[] | undefined) ?? []);
 
   return (
-    <PanelCard icon={Clock} accent="warning" title="Expiring memberships" delay={0.5} right={<Link href="/reports" className="text-xs font-semibold" style={{ color: 'var(--warning)' }}>View all</Link>}>
+    <PanelCard
+      icon={Clock}
+      accent="warning"
+      title="Expiring memberships"
+      delay={0.5}
+      right={
+        <span className="flex items-center gap-3">
+          {canMessage && rows.length > 0 ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              onClick={() =>
+                setMessageTarget({
+                  kind: 'filter',
+                  label: 'Plans ending in the next 30 days',
+                  filter: { membershipStatus: 'EXPIRING', expiringWithinDays: 30, ...(currentBranchId ? { branchIds: [currentBranchId] } : {}) },
+                  templateKey: 'MEMBERSHIP_EXPIRING',
+                })
+              }
+            >
+              <Send className="size-3.5" /> Message all
+            </Button>
+          ) : null}
+          <Link href="/reports" className="text-xs font-semibold" style={{ color: 'var(--warning)' }}>View all</Link>
+        </span>
+      }
+    >
       <div className="-my-1.5 flex flex-col">
         {report.isPending ? (
           Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="my-1 h-10 w-full" />)
@@ -81,10 +116,23 @@ export function ExpiringPanel() {
               >
                 {r.daysRemaining}d
               </span>
+              {canMessage && isMessageable({ status: r.memberStatus }) ? (
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-8"
+                  title="Send a renewal message"
+                  aria-label={`Send message to ${r.name}`}
+                  onClick={() => setMessageTarget({ kind: 'members', members: [{ id: r.memberUuid, memberId: r.memberCode, name: r.name }], templateKey: 'MEMBERSHIP_EXPIRING' })}
+                >
+                  <Send className="size-3.5" />
+                </Button>
+              ) : null}
             </Row>
           ))
         )}
       </div>
+      <QuickMessageDialog target={messageTarget} onClose={() => setMessageTarget(null)} />
     </PanelCard>
   );
 }
@@ -96,11 +144,14 @@ export function OutstandingPanel() {
   const branchId = currentBranchId ?? undefined;
   const unpaid = useInvoiceList({ page: 1, limit: 6, status: 'UNPAID', sortBy: 'dueDate', sortDir: 'asc', branchId }, { enabled: panels.outstanding });
   const overdue = useInvoiceList({ page: 1, limit: 6, status: 'OVERDUE', sortBy: 'dueDate', sortDir: 'asc', branchId }, { enabled: panels.outstanding });
+  const canMessage = useCanMessage();
+  const [messageTarget, setMessageTarget] = React.useState<QuickTarget | null>(null);
   if (!panels.outstanding) return null;
 
   const items = [...(overdue.data?.items ?? []), ...(unpaid.data?.items ?? [])].slice(0, 6);
   const total = items.reduce((s, i) => s + Number(i.totalAmount), 0);
   const loading = unpaid.isPending || overdue.isPending;
+  const late = (inv: { status: string; dueDate: string }) => inv.status === 'OVERDUE' || new Date(inv.dueDate) < new Date(new Date().toDateString());
 
   return (
     <PanelCard
@@ -108,7 +159,29 @@ export function OutstandingPanel() {
       accent="destructive"
       title="Outstanding payments"
       delay={0.56}
-      right={<span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums" style={{ backgroundColor: tint('destructive', 14), color: 'var(--destructive)' }}>{formatMoney(symbol, total)}</span>}
+      right={
+        <span className="flex items-center gap-2">
+          {canMessage && items.some(late) ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              onClick={() =>
+                setMessageTarget({
+                  kind: 'filter',
+                  label: 'Payment overdue',
+                  // `ALL`: without a status the API leaves out expired members, who often are the ones that owe.
+                  filter: { membershipStatus: 'ALL', hasOverdueInvoice: true, ...(branchId ? { branchIds: [branchId] } : {}) },
+                  templateKey: 'PAYMENT_OVERDUE',
+                })
+              }
+            >
+              <Send className="size-3.5" /> Remind overdue
+            </Button>
+          ) : null}
+          <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums" style={{ backgroundColor: tint('destructive', 14), color: 'var(--destructive)' }}>{formatMoney(symbol, total)}</span>
+        </span>
+      }
     >
       <div className="-my-1.5 flex flex-col">
         {loading ? (
@@ -117,7 +190,7 @@ export function OutstandingPanel() {
           <EmptyState icon={CreditCard} title="Nothing outstanding" />
         ) : (
           items.map((inv, i) => {
-            const isOverdue = inv.status === 'OVERDUE' || new Date(inv.dueDate) < new Date(new Date().toDateString());
+            const isOverdue = late(inv);
             return (
               <Row key={inv.id} index={i}>
                 <Avatar name={inv.member.name} index={i + 2} />
@@ -138,6 +211,7 @@ export function OutstandingPanel() {
           })
         )}
       </div>
+      <QuickMessageDialog target={messageTarget} onClose={() => setMessageTarget(null)} />
     </PanelCard>
   );
 }

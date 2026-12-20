@@ -8,6 +8,7 @@ export type SendMode = 'NOW' | 'SCHEDULE' | 'DRAFT';
 export type TemplateKey =
   | 'CUSTOM'
   | 'MEMBERSHIP_EXPIRING'
+  | 'MEMBERSHIP_EXPIRED'
   | 'PAYMENT_OVERDUE'
   | 'CLASS_UPDATE'
   | 'SPECIAL_OFFER'
@@ -31,7 +32,7 @@ export type AutomationKey =
   | 'BIRTHDAY'
   | 'WE_MISS_YOU';
 export type DisabledReason = 'disabled_platform' | 'disabled_tenant' | null;
-export type MembershipStatusFilter = 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'FROZEN' | 'NO_PLAN';
+export type MembershipStatusFilter = 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'FROZEN' | 'NO_PLAN' | 'ALL';
 
 export interface AudienceFilter {
   membershipStatus?: MembershipStatusFilter;
@@ -70,6 +71,8 @@ export interface CommunicationsOverview {
   recent: Campaign[];
   automations: { total: number; enabled: number };
   quietHours: QuietHoursInfo;
+  /** False = no approved WhatsApp template for staff-written messages yet: WhatsApp copies would be skipped. */
+  whatsappCampaignReady: boolean;
 }
 
 // ── Audience ────────────────────────────────────────────────────────────

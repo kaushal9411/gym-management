@@ -30,7 +30,7 @@ const idList = z.array(uuid).min(1).max(MAX_FILTER_IDS);
 
 export const audienceFilterSchema = z
   .object({
-    membershipStatus: z.enum(['ACTIVE', 'EXPIRING', 'EXPIRED', 'FROZEN', 'NO_PLAN']).optional(),
+    membershipStatus: z.enum(['ACTIVE', 'EXPIRING', 'EXPIRED', 'FROZEN', 'NO_PLAN', 'ALL']).optional(),
     expiringWithinDays: z.number().int().min(1).max(90).optional(),
     planIds: idList.optional(),
     branchIds: idList.optional(),
@@ -64,6 +64,7 @@ const nameSchema = z.string().trim().min(1).max(NAME_MAX);
 const templateKey = z.enum([
   'CUSTOM',
   'MEMBERSHIP_EXPIRING',
+  'MEMBERSHIP_EXPIRED',
   'PAYMENT_OVERDUE',
   'CLASS_UPDATE',
   'SPECIAL_OFFER',

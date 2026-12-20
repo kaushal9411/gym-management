@@ -55,13 +55,15 @@ interface Args {
   onSaved: (draft: EditingTarget) => void;
   allowNavigation: () => void;
   markClean: () => void;
+  /** Set by in-page senders: called after a successful send instead of opening History. */
+  onSent?: () => void;
 }
 
 /**
  * The submit side of the Send message page: validation, confirm-large-send, one Idempotency-Key per send press,
  * draft save, test-send, and mapping every failure to a structured `CommsError` (banner + field errors + dialogs).
  */
-export function useSendFlow({ state, preview, unavailable, editing, onSaved, allowNavigation, markClean }: Args) {
+export function useSendFlow({ state, preview, unavailable, editing, onSaved, allowNavigation, markClean, onSent }: Args) {
   const router = useRouter();
   const createCampaign = useCreateCampaign();
   const updateCampaign = useUpdateCampaign();
@@ -91,6 +93,11 @@ export function useSendFlow({ state, preview, unavailable, editing, onSaved, all
   };
 
   const finishNavigate = (id: string, message: string) => {
+    if (onSent) {
+      toast.success(message, { action: { label: 'See status', onClick: () => router.push(`${COMMUNICATIONS_ROUTES.history}?campaign=${id}`) } });
+      onSent();
+      return;
+    }
     toast.success(message);
     allowNavigation();
     notifyProgrammaticNavigation(COMMUNICATIONS_ROUTES.history);
@@ -123,7 +130,7 @@ export function useSendFlow({ state, preview, unavailable, editing, onSaved, all
         if (editing?.status === 'DRAFT') {
           await updateCampaign.mutateAsync({ id: editing.id, patch: toPatch(state, confirmLargeSend) });
           const c = await sendDraft.mutateAsync({ id: editing.id, confirmLargeSend });
-          finishNavigate(c.id, `Sending to ${c.recipientCount.toLocaleString('en-IN')} members.`);
+          finishNavigate(c.id, `Sending to ${c.recipientCount.toLocaleString('en-IN')} ${c.recipientCount === 1 ? 'member' : 'members'}.`);
           return;
         }
         const input = composerToCampaignInput(state, mode, confirmLargeSend);
@@ -132,7 +139,7 @@ export function useSendFlow({ state, preview, unavailable, editing, onSaved, all
         if (keyRef.current?.sig !== sig) keyRef.current = { sig, key: newKey() };
         const c = await createCampaign.mutateAsync({ input, idempotencyKey: keyRef.current.key });
         keyRef.current = null;
-        finishNavigate(c.id, mode === 'SCHEDULE' ? 'Scheduled. You can cancel it from History until it starts.' : `Sending to ${c.recipientCount.toLocaleString('en-IN')} members.`);
+        finishNavigate(c.id, mode === 'SCHEDULE' ? 'Scheduled. You can cancel it from History until it starts.' : `Sending to ${c.recipientCount.toLocaleString('en-IN')} ${c.recipientCount === 1 ? 'member' : 'members'}.`);
       } catch (e) {
         const c = fail(e);
         // A definite server answer ends the attempt; only a lost connection keeps the key for the retry.

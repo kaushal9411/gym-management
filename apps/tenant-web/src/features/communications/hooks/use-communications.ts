@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { communicationsService } from '../services/communications.service';
 import type {
+  AudienceFilter,
   AudienceMemberParams,
   AutomationInput,
   AutomationKey,
@@ -46,6 +47,16 @@ export function useAudiencePreview(request: PreviewRequest | null) {
     queryFn: () => communicationsService.previewAudience(request!),
     enabled: request !== null,
     placeholderData: keepPreviousData,
+    staleTime: 10_000,
+  });
+}
+
+/** Audience preview for a fixed filter; several of these may load at once (the composer's own preview keeps aborting stale ones). */
+export function useAudienceCount(audienceFilter: AudienceFilter) {
+  const request: PreviewRequest = { audienceMode: 'FILTERS', audienceFilter };
+  return useQuery({
+    queryKey: [...ROOT, 'preview', request],
+    queryFn: () => communicationsService.previewAudience(request, JSON.stringify(audienceFilter)),
     staleTime: 10_000,
   });
 }

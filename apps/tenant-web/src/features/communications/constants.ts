@@ -1,4 +1,4 @@
-import type { AutomationKey, CampaignStatus, Channel, RecipientStatus, TemplateKey } from './types';
+import type { AudienceFilter, AutomationKey, CampaignStatus, Channel, RecipientStatus, TemplateKey } from './types';
 
 /** Rules mirrored from the API (`modules/communications/constants/limits.ts`). */
 export const TITLE_MAX = 200;
@@ -75,6 +75,13 @@ export const TEMPLATES: Array<{ key: TemplateKey; label: string; group?: Templat
     group: 'Reminders',
     title: '{{firstName}}, your {{planName}} plan ends {{endDate}}',
     body: 'Renew at the front desk or in the app to keep your access.',
+  },
+  {
+    key: 'MEMBERSHIP_EXPIRED',
+    label: 'Membership expired',
+    group: 'Reminders',
+    title: '{{firstName}}, your {{planName}} plan has ended',
+    body: 'Your {{planName}} plan at {{gymName}} ended on {{endDate}}. Renew at the front desk or in the app to start training again.',
   },
   {
     key: 'PAYMENT_OVERDUE',
@@ -161,6 +168,24 @@ export const TEMPLATES: Array<{ key: TemplateKey; label: string; group?: Templat
     body: 'Tell us what you like and what we can improve at {{gymName}}. Share your feedback with the front desk or your trainer.',
   },
 ];
+
+/** One-tap starting points on the Send page: audience + text (channels = every ready one). */
+export interface QuickStart {
+  key: 'expiring' | 'expired' | 'offer';
+  label: string;
+  hint: string;
+  filter: AudienceFilter;
+  templateKey: TemplateKey;
+}
+
+export const QUICK_STARTS: QuickStart[] = [
+  { key: 'expiring', label: 'Plan about to expire', hint: 'Plans that end in the next 7 days', filter: { membershipStatus: 'EXPIRING', expiringWithinDays: 7 }, templateKey: 'MEMBERSHIP_EXPIRING' },
+  { key: 'expired', label: 'Plan expired', hint: 'Members with no running plan', filter: { membershipStatus: 'EXPIRED' }, templateKey: 'MEMBERSHIP_EXPIRED' },
+  { key: 'offer', label: 'Offer or promotion', hint: 'Everyone, including expired members', filter: { membershipStatus: 'ALL' }, templateKey: 'SPECIAL_OFFER' },
+];
+
+/** What a quick start switches on (SMS stays a deliberate choice: it is charged per part). */
+export const QUICK_START_CHANNELS: Channel[] = ['PUSH', 'IN_APP', 'EMAIL', 'WHATSAPP'];
 
 export const TEMPLATE_GROUPS: TemplateGroup[] = ['Offers', 'Reminders', 'Notices'];
 

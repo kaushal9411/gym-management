@@ -6,6 +6,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AnnouncementsWidget } from '@/features/dashboard/components/announcements-widget';
 import { DashboardHero } from '@/features/dashboard/components/dashboard-hero';
 import { BranchPanel, HealthPanel, PlanPanel, StaffPanel } from '@/features/dashboard/components/insight-panels';
+import { useCurrentBranch } from '@/features/branch/hooks/use-branches';
+import { MessageShortcuts } from '@/features/communications/components/quick/message-shortcuts';
 import { KpiStrip } from '@/features/dashboard/components/kpi-strip';
 import { ActivityPanel, ExpiringPanel, OutstandingPanel } from '@/features/dashboard/components/list-panels';
 import { MembersPanel } from '@/features/dashboard/components/members-panel';
@@ -70,12 +72,14 @@ const ROWS: PanelSlot[][] = [
 
 export default function DashboardPage() {
   const panels = useDashboardPanels();
+  const { currentBranchId } = useCurrentBranch();
 
   return (
     <div className="w-full space-y-5">
       <DashboardHero />
       <OnboardingChecklistCard />
       <KpiStrip />
+      <MessageShortcuts branchId={currentBranchId ?? undefined} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {ROWS.map((row) => {

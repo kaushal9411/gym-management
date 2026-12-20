@@ -17,6 +17,8 @@ declare module 'axios' {
      * to use next, and covering the item they were actively uploading).
      */
     silent?: boolean;
+    /** Added to the duplicate-request key, so reads that differ only in their POST body can run side by side instead of aborting each other. */
+    dedupeKey?: string;
   }
 }
 import { requestFinished, requestStarted } from '@/store/ui-slice';
@@ -125,7 +127,7 @@ function attachAuthHeader(config: InternalAxiosRequestConfig): void {
 const inFlight = new Map<string, AbortController>();
 
 function requestKey(config: InternalAxiosRequestConfig): string {
-  return `${config.method}:${config.url}:${JSON.stringify(config.params ?? {})}`;
+  return `${config.method}:${config.url}:${JSON.stringify(config.params ?? {})}:${config.dedupeKey ?? ''}`;
 }
 
 // ── Automatic retry for transient network failures (Prompt 23: Global

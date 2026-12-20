@@ -2,22 +2,18 @@
 
 import * as React from 'react';
 import { motion } from 'framer-motion';
-import Link from 'next/link';
 import { CalendarDays, IdCard, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { QuickMessageDialog } from '@/features/communications/components/quick/quick-message-dialog';
+import { useCanMessage } from '@/features/communications/hooks/use-can-message';
+import { isMessageable, templateForMembership, type QuickTarget } from '@/features/communications/lib/quick-target';
 import type { MemberDetail } from '@/features/members/types';
 import { useFeatureFlagSet } from '@/features/tenant/use-feature-flag';
 import { useCurrencySymbol } from '@/lib/currency';
 import { CountUp, ProgressBar, formatMoney } from './detail-ui';
 import { useMemberMoney } from './use-member-money';
-
-function whatsappUrl(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  return `https://wa.me/${digits.length === 10 ? `91${digits}` : digits}`;
-}
 
 function statusDot(status: string, deleted: boolean): string {
   if (deleted) return 'bg-rose-300';
@@ -39,11 +35,18 @@ interface MemberHeroProps {
 
 export function MemberHero({ data, actions, canSendLink, onSendLink }: MemberHeroProps) {
   const symbol = useCurrencySymbol();
-  const { hasPermission } = usePermissions();
   // Communications messages only reach ACTIVE / FROZEN members (the audience API never lists the others).
   const flags = useFeatureFlagSet();
   const paymentsOn = flags.has('payments');
-  const canMessage = flags.has('notifications') && hasPermission('notifications:send') && !data.deletedAt && (data.status === 'ACTIVE' || data.status === 'FROZEN');
+  const canMessage = useCanMessage() && isMessageable(data);
+  const [messageTarget, setMessageTarget] = React.useState<QuickTarget | null>(null);
+  const openMessage = (only?: 'WHATSAPP') =>
+    setMessageTarget({
+      kind: 'members',
+      only,
+      members: [{ id: data.id, memberId: data.memberId ?? '', name: data.name }],
+      templateKey: templateForMembership(data.currentMembership),
+    });
   const { totalPaid, due, totalBilled } = useMemberMoney(data.id, data.outstandingAmount);
   const initials = data.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const membership = data.currentMembership;
@@ -109,24 +112,25 @@ export function MemberHero({ data, actions, canSendLink, onSendLink }: MemberHer
 
         <div className="flex flex-wrap items-center gap-2">
           {data.phone ? (
-            <>
-              <Button asChild size="sm" variant="secondary" className="border border-white/30 bg-white/15 text-white hover:bg-white/25">
-                <a href={`tel:${data.phone}`}>
-                  <Phone className="size-4" /> Call
-                </a>
-              </Button>
-              <Button asChild size="sm" variant="secondary" className="border border-white/30 bg-white/15 text-white hover:bg-white/25">
-                <a href={whatsappUrl(data.phone)} target="_blank" rel="noopener noreferrer">
-                  <MessageCircle className="size-4" /> WhatsApp
-                </a>
-              </Button>
-            </>
+            <Button asChild size="sm" variant="secondary" className="border border-white/30 bg-white/15 text-white hover:bg-white/25">
+              <a href={`tel:${data.phone}`}>
+                <Phone className="size-4" /> Call
+              </a>
+            </Button>
+          ) : null}
+          {canMessage && data.phone ? (
+            <Button size="sm" variant="secondary" className="border border-white/30 bg-white/15 text-white hover:bg-white/25" onClick={() => openMessage('WHATSAPP')}>
+              <MessageCircle className="size-4" /> WhatsApp
+            </Button>
           ) : null}
           {canMessage ? (
-            <Button asChild size="sm" variant="secondary" className="border border-white/30 bg-white/15 text-white hover:bg-white/25">
-              <Link href={`/communications/send?${new URLSearchParams({ memberId: data.id, name: data.name, code: data.memberId ?? '' }).toString()}`}>
-                <Send className="size-4" /> Send message
-              </Link>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="border border-white/30 bg-white/15 text-white hover:bg-white/25"
+              onClick={() => openMessage()}
+            >
+              <Send className="size-4" /> Send message
             </Button>
           ) : null}
           <div className={ACTION_SKIN}>{actions}</div>
@@ -164,6 +168,7 @@ export function MemberHero({ data, actions, canSendLink, onSendLink }: MemberHer
         ) : null}
       </motion.aside>
       ) : null}
+      <QuickMessageDialog target={messageTarget} onClose={() => setMessageTarget(null)} />
     </motion.section>
   );
 }

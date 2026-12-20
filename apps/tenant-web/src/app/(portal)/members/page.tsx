@@ -14,13 +14,16 @@ import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { useCurrentBranch } from '@/features/branch/hooks/use-branches';
+import { QuickMessageDialog } from '@/features/communications/components/quick/quick-message-dialog';
+import { useCanMessage } from '@/features/communications/hooks/use-can-message';
+import { isMessageable, templateForMembership, type QuickTarget } from '@/features/communications/lib/quick-target';
 import { BulkBar } from '@/features/members/components/list/bulk-bar';
 import { MemberCard, type MemberCardAction } from '@/features/members/components/list/member-card';
 import { MembersHero, MembersInsights, MembersKpis } from '@/features/members/components/list/members-overview';
 import { MembersToolbar } from '@/features/members/components/list/members-toolbar';
 import { toMemberError, useBulkImportMembers, useBulkMemberAction, useMemberList, useMemberStats, useMemberStatusAction } from '@/features/members/hooks/use-members';
 import { memberService } from '@/features/members/services/member.service';
-import type { ListMembersParams, MemberBulkImportRow, MemberStatus } from '@/features/members/types';
+import type { ListMembersParams, MemberBulkImportRow, MemberListItem, MemberStatus } from '@/features/members/types';
 import { useStaffList } from '@/features/staff/hooks/use-staff';
 
 type SortableColumn = NonNullable<ListMembersParams['sortBy']>;
@@ -63,7 +66,8 @@ export default function MembersListPage() {
   const [sortBy, setSortBy] = React.useState<SortableColumn>('createdAt');
   const [sortDir, setSortDir] = React.useState<'asc' | 'desc'>('desc');
   const [view, setView] = React.useState<'grid' | 'list'>('grid');
-  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  const [selected, setSelected] = React.useState<Map<string, MemberListItem>>(new Map());
+  const [messageTarget, setMessageTarget] = React.useState<QuickTarget | null>(null);
   const [confirmAction, setConfirmAction] = React.useState<
     | { kind: 'single'; action: SingleStatusAction; ids: string[] }
     | { kind: 'bulk'; action: BulkStatusAction; ids: string[] }
@@ -95,6 +99,7 @@ export default function MembersListPage() {
   const canAssignMembership = hasPermission('memberships:assign');
   const canRenew = hasPermission('memberships:renew');
   const canCheckIn = hasPermission('attendance:checkin');
+  const canMessage = useCanMessage();
 
   const data = members.data;
   const items = data?.items ?? [];
@@ -120,7 +125,7 @@ export default function MembersListPage() {
       {
         onSuccess: (result) => {
           toast.success(`${result.succeeded.length} member(s) ${action}d${result.failed.length ? `, ${result.failed.length} failed` : ''}.`);
-          setSelected(new Set());
+          setSelected(new Map());
         },
         onError: (err) => toast.error(toMemberError(err).message),
       },
@@ -166,14 +171,31 @@ export default function MembersListPage() {
   };
 
   const allSelected = items.length > 0 && items.every((i) => selected.has(i.id));
-  const toggleSelectAll = (checked: boolean) => setSelected(checked ? new Set(items.map((i) => i.id)) : new Set());
-  const toggleSelectOne = (id: string, checked: boolean) =>
+  const toggleSelectAll = (checked: boolean) => setSelected(new Map(checked ? items.map((i) => [i.id, i]) : []));
+  const toggleSelectOne = (member: MemberListItem, checked: boolean) =>
     setSelected((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
+      const next = new Map(prev);
+      if (checked) next.set(member.id, member);
+      else next.delete(member.id);
       return next;
     });
+
+  const messageMembers = (members: MemberListItem[], only?: 'WHATSAPP') => {
+    // The selection can span pages and outlive a status change, so prefer the freshest copy of each row.
+    const fresh = members.map((m) => items.find((i) => i.id === m.id) ?? m);
+    const ok = fresh.filter(isMessageable);
+    if (ok.length === 0) {
+      toast.error('Inactive and deleted members cannot be messaged. Activate them first.');
+      return;
+    }
+    setMessageTarget({
+      kind: 'members',
+      only,
+      members: ok.map((m) => ({ id: m.id, memberId: m.memberId ?? '', name: m.name })),
+      skipped: fresh.length - ok.length,
+      templateKey: ok.length === 1 ? templateForMembership(ok[0]!.currentMembership) : undefined,
+    });
+  };
 
   const handleCardAction = (id: string, action: MemberCardAction) => setConfirmAction({ kind: 'single', action, ids: [id] });
 
@@ -258,7 +280,7 @@ export default function MembersListPage() {
         onView={setView}
       />
 
-      {(canManage || canDelete || canRestore) && items.length > 0 ? (
+      {(canManage || canDelete || canRestore || canMessage) && items.length > 0 ? (
         <label className="flex w-fit items-center gap-2 text-sm text-muted-foreground">
           <Checkbox checked={allSelected} onCheckedChange={(checked) => toggleSelectAll(checked === true)} aria-label="Select all" />
           Select all on this page
@@ -294,13 +316,15 @@ export default function MembersListPage() {
               index={i}
               variant={view}
               selected={selected.has(m.id)}
-              onToggleSelect={(checked) => toggleSelectOne(m.id, checked)}
+              onToggleSelect={(checked) => toggleSelectOne(m, checked)}
               canManage={canManage}
               canDelete={canDelete}
               canRestore={canRestore}
               canAssignMembership={canAssignMembership}
               canRenew={canRenew}
               canCheckIn={canCheckIn}
+              canMessage={canMessage}
+              onMessage={(only) => messageMembers([m], only)}
               onRequestAction={(action) => handleCardAction(m.id, action)}
             />
           ))}
@@ -313,11 +337,15 @@ export default function MembersListPage() {
         count={selected.size}
         canManage={canManage}
         canDelete={canDelete}
-        onActivate={() => setConfirmAction({ kind: 'bulk', action: 'activate', ids: [...selected] })}
-        onDeactivate={() => setConfirmAction({ kind: 'bulk', action: 'deactivate', ids: [...selected] })}
-        onDelete={() => setConfirmAction({ kind: 'bulk', action: 'delete', ids: [...selected] })}
-        onClear={() => setSelected(new Set())}
+        canMessage={canMessage}
+        onMessage={() => messageMembers([...selected.values()])}
+        onActivate={() => setConfirmAction({ kind: 'bulk', action: 'activate', ids: [...selected.keys()] })}
+        onDeactivate={() => setConfirmAction({ kind: 'bulk', action: 'deactivate', ids: [...selected.keys()] })}
+        onDelete={() => setConfirmAction({ kind: 'bulk', action: 'delete', ids: [...selected.keys()] })}
+        onClear={() => setSelected(new Map())}
       />
+
+      <QuickMessageDialog target={messageTarget} onClose={() => setMessageTarget(null)} onSent={() => setSelected(new Map())} />
 
       <ConfirmDialog
         open={!!confirmAction}

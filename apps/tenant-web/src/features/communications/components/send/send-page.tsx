@@ -23,6 +23,7 @@ import { Banner } from '../common';
 import { AudienceStep } from './audience-step';
 import { channelStates, ChannelsStep } from './channels-step';
 import { MessageStep } from './message-step';
+import { QuickStarts } from './quick-starts';
 import { SendActions, SendErrorBanner, TestResults } from './send-actions';
 import { ConfirmLargeSendDialog, LeaveDialog } from './send-dialogs';
 import { PreviewBubble, RecipientsCard, UsageCard } from './summary-panel';
@@ -85,6 +86,7 @@ function SendComposer() {
   }, [editQuery.data, actions]);
 
   const overview = useCommunicationsOverview();
+  const whatsappReady = overview.data?.whatsappCampaignReady ?? true;
   const previewQuery = useAudiencePreview(composer.previewRequest);
   const preview = previewQuery.data;
   const states = React.useMemo(() => channelStates(overview.data?.channels, preview, state.channels), [overview.data, preview, state.channels]);
@@ -132,7 +134,8 @@ function SendComposer() {
   else if (state.channels.length === 0) blocker = 'Choose at least one channel.';
   else if (none) blocker = 'Pick at least one member.';
   else if (previewQuery.isError) blocker = "Recipients couldn't be counted. Try again.";
-  else if (!preview) blocker = 'Counting recipients…';
+  // Never offer Send with the previous audience's count on the button.
+  else if (!preview || composer.previewSettling || previewQuery.isPlaceholderData) blocker = 'Counting recipients…';
   else if (total === 0) blocker = 'Nobody matches yet. Change the filters.';
   else if (preview.exceedsMax) blocker = `Narrow the audience to ${fmt(preview.maxRecipients)} members or fewer.`;
   else if (overChannels.length) blocker = 'Turn off the channels marked in red, or narrow the audience.';
@@ -148,6 +151,15 @@ function SendComposer() {
       {editId ? <EditBanner query={editQuery} editing={editing} /> : null}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="flex min-w-0 flex-col gap-4">
+          {editId ? null : (
+            <QuickStarts
+              state={state}
+              states={states}
+              whatsappReady={whatsappReady}
+              loading={overview.isLoading}
+              onApply={(patch) => actions.patch(patch)}
+            />
+          )}
           <AudienceStep
             state={state}
             onMode={(mode) => actions.patch({ mode })}
@@ -165,6 +177,7 @@ function SendComposer() {
             onPatch={actions.patch}
             channelError={channelError}
             scheduleError={flow.errors.scheduledAt}
+            whatsappReady={whatsappReady}
             scheduleLocked={editing?.status === 'DRAFT' ? 'This draft can be sent now or saved. To schedule it, create a new scheduled message.' : undefined}
           />
         </div>

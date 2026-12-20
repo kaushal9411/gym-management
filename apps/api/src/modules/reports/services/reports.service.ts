@@ -432,7 +432,7 @@ export class ReportsService {
     const [rows, total] = await Promise.all([
       this.db.membership.findMany({
         where,
-        include: { member: { select: { memberId: true, firstName: true, lastName: true, branch: { select: { name: true } } } }, plan: { select: { name: true } } },
+        include: { member: { select: { id: true, status: true, memberId: true, firstName: true, lastName: true, branch: { select: { name: true } } } }, plan: { select: { name: true } } },
         orderBy: { endDate: 'asc' },
         skip: (page - 1) * limit,
         take: limit,
@@ -441,6 +441,8 @@ export class ReportsService {
     ]);
 
     const items = rows.map((m) => ({
+      memberUuid: m.member.id,
+      memberStatus: m.member.status,
       memberCode: m.member.memberId,
       name: `${m.member.firstName} ${m.member.lastName}`.trim(),
       branch: m.member.branch.name,

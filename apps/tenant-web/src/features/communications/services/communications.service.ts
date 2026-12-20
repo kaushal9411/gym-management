@@ -44,8 +44,8 @@ class CommunicationsService {
     return res.data.data.items;
   }
 
-  async previewAudience(input: PreviewRequest): Promise<AudiencePreview> {
-    const res = await apiClient.post<Envelope<AudiencePreview>>(`${BASE}/audience/preview`, input, { silent: true });
+  async previewAudience(input: PreviewRequest, dedupeKey?: string): Promise<AudiencePreview> {
+    const res = await apiClient.post<Envelope<AudiencePreview>>(`${BASE}/audience/preview`, input, { silent: true, dedupeKey });
     return res.data.data;
   }
 

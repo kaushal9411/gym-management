@@ -14,6 +14,7 @@ const MEMBERSHIP_OPTIONS: Array<{ value: MembershipStatusFilter; label: string }
   { value: 'EXPIRED', label: 'Expired' },
   { value: 'FROZEN', label: 'Frozen' },
   { value: 'NO_PLAN', label: 'No plan yet' },
+  { value: 'ALL', label: 'Everyone, including expired' },
 ];
 
 function toggleId(list: string[] | undefined, id: string): string[] | undefined {
@@ -30,7 +31,7 @@ export function AudienceFilters({ filter, onChange }: { filter: AudienceFilter; 
 
   return (
     <div>
-      <ChipGroup label="Membership">
+      <ChipGroup label="Membership" hint={filter.membershipStatus ? undefined : 'Nothing chosen: everyone except members whose plan has expired.'}>
         {MEMBERSHIP_OPTIONS.map((o) => (
           <Chip
             key={o.value}

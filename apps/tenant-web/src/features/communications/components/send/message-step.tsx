@@ -32,6 +32,7 @@ export function MessageStep({
   errors,
   smsSelected,
   disabled,
+  bare,
 }: {
   state: ComposerState;
   onPatch: (patch: Partial<ComposerState>) => void;
@@ -39,6 +40,8 @@ export function MessageStep({
   errors: { title?: string; body?: string };
   smsSelected: boolean;
   disabled?: boolean;
+  /** Fields only, without the numbered step card (quick message window). */
+  bare?: boolean;
 }) {
   const titleRef = React.useRef<HTMLInputElement>(null);
   const bodyRef = React.useRef<HTMLTextAreaElement>(null);
@@ -64,8 +67,8 @@ export function MessageStep({
 
   const sms = smsSelected ? estimateSms(`${state.title.trim()}\n${state.body.trim()}`) : null;
 
-  return (
-    <StepCard n={2} id="step-message" title="What do you want to say?" sub="Start from a template or write your own. Placeholders are filled in for each person.">
+  const fields = (
+    <div>
       <div className="mb-3 flex flex-col gap-1.5">
         <label htmlFor="cm-template" className="text-[13px] font-semibold">
           Template
@@ -176,6 +179,12 @@ export function MessageStep({
           </button>
         ))}
       </div>
+    </div>
+  );
+  if (bare) return fields;
+  return (
+    <StepCard n={2} id="step-message" title="What do you want to say?" sub="Start from a template or write your own. Placeholders are filled in for each person.">
+      {fields}
     </StepCard>
   );
 }

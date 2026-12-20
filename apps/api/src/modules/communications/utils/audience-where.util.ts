@@ -4,7 +4,7 @@ import { addDays } from './automation-timing.util';
 
 /** Same shape as the validated `audienceFilter` request object. */
 export interface AudienceFilter {
-  membershipStatus?: 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'FROZEN' | 'NO_PLAN';
+  membershipStatus?: 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'FROZEN' | 'NO_PLAN' | 'ALL';
   expiringWithinDays?: number;
   planIds?: string[];
   branchIds?: string[];
@@ -67,8 +67,11 @@ export function buildMemberWhere(tenantId: string, filter: AudienceFilter, ctx: 
     case 'NO_PLAN':
       and.push({ memberships: { none: {} } });
       break;
+    case 'ALL':
+      // Really everybody (promotions): lapsed members too.
+      break;
     default:
-      // "Everyone": a lapsed member is only reachable by choosing Expired explicitly.
+      // No status chosen: a lapsed member is only reachable by choosing Expired or ALL explicitly.
       and.push({ NOT: lapsed });
   }
 
@@ -78,7 +81,7 @@ export function buildMemberWhere(tenantId: string, filter: AudienceFilter, ctx: 
   if (filter.planIds?.length) {
     and.push({
       memberships: {
-        some: { planId: { in: filter.planIds }, ...(filter.membershipStatus === 'EXPIRED' ? {} : { status: { in: IN_FORCE } }) },
+        some: { planId: { in: filter.planIds }, ...(filter.membershipStatus === 'EXPIRED' || filter.membershipStatus === 'ALL' ? {} : { status: { in: IN_FORCE } }) },
       },
     });
   }

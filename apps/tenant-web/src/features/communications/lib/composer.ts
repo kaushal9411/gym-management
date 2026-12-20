@@ -24,8 +24,8 @@ export interface ComposerState {
   scheduledAt: string;
 }
 
-/** A new message opens on the first template so Title and Message are never blank. */
-const STARTER = TEMPLATES.find((t) => t.title !== undefined)!;
+/** A new message opens on a text that fits any audience, so Title and Message are never blank nor wrong for the members picked. */
+const STARTER = TEMPLATES.find((t) => t.key === 'SPECIAL_OFFER')!;
 
 export const INITIAL_COMPOSER: ComposerState = {
   mode: 'FILTERS',
@@ -39,6 +39,12 @@ export const INITIAL_COMPOSER: ComposerState = {
   scheduleOn: false,
   scheduledAt: '',
 };
+
+/** True while the text is blank or an untouched starter, so it can be swapped without losing the user's own words. */
+export function isStarterText(s: Pick<ComposerState, 'title' | 'body'>): boolean {
+  if (!s.title.trim() && !s.body.trim()) return true;
+  return TEMPLATES.some((t) => t.title === s.title && t.body === s.body);
+}
 
 /** Drops empty / false / out-of-context keys so the API's strict schema accepts it. */
 export function cleanFilter(f: AudienceFilter): AudienceFilter {
@@ -150,6 +156,7 @@ const STATUS_LABEL: Record<string, string> = {
   EXPIRED: 'Expired',
   FROZEN: 'Frozen',
   NO_PLAN: 'No plan',
+  ALL: 'All members, including expired',
 };
 
 export interface NameLookup {

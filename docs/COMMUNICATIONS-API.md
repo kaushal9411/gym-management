@@ -29,7 +29,7 @@ AudienceMode     = "FILTERS" | "PICKED"
 RecipientStatus  = "QUEUED" | "SENT" | "FAILED" | "SKIPPED_OPTED_OUT" | "SKIPPED_NO_CONTACT"
                  | "SKIPPED_QUOTA" | "SKIPPED_DISABLED" | "CANCELLED"
 SendMode         = "NOW" | "SCHEDULE" | "DRAFT"
-TemplateKey      = "CUSTOM" | "MEMBERSHIP_EXPIRING" | "PAYMENT_OVERDUE" | "CLASS_UPDATE" | "SPECIAL_OFFER" | "WINTER_OFFER" | "SUMMER_OFFER" | "FESTIVE_OFFER" | "RENEWAL_OFFER" | "REFER_FRIEND" | "COMEBACK_OFFER" | "HOLIDAY_NOTICE" | "TIMING_CHANGE" | "FEEDBACK_REQUEST"   (label only; optional; the text is always what was sent)
+TemplateKey      = "CUSTOM" | "MEMBERSHIP_EXPIRING" | "MEMBERSHIP_EXPIRED" | "PAYMENT_OVERDUE" | "CLASS_UPDATE" | "SPECIAL_OFFER" | "WINTER_OFFER" | "SUMMER_OFFER" | "FESTIVE_OFFER" | "RENEWAL_OFFER" | "REFER_FRIEND" | "COMEBACK_OFFER" | "HOLIDAY_NOTICE" | "TIMING_CHANGE" | "FEEDBACK_REQUEST"   (label only; optional; the text is always what was sent)
 AutomationKey    = "MEMBERSHIP_EXPIRING" | "MEMBERSHIP_EXPIRED" | "PAYMENT_OVERDUE" | "INVOICE_DUE_SOON"
                  | "PAYMENT_FAILED" | "CLASS_REMINDER" | "CLASS_SCHEDULED_OR_CHANGED" | "BIRTHDAY" | "WE_MISS_YOU"
 ```
@@ -46,7 +46,7 @@ Placeholders work in `title` and `body`.
 
 ```jsonc
 {
-  "membershipStatus": "ACTIVE" | "EXPIRING" | "EXPIRED" | "FROZEN" | "NO_PLAN",
+  "membershipStatus": "ACTIVE" | "EXPIRING" | "EXPIRED" | "FROZEN" | "NO_PLAN" | "ALL",
   "expiringWithinDays": 7,            // 1..90, only meaningful with membershipStatus "EXPIRING" (default 7)
   "planIds": ["uuid"],                // current/pending/active membership is one of these plans (max 50)
   "branchIds": ["uuid"],              // max 50 (branch-scoped staff are always intersected with their own branches)
@@ -60,7 +60,7 @@ Placeholders work in `title` and `body`.
 }
 ```
 
-Default population when no `membershipStatus` is given: members that are not deleted, with member status ACTIVE or FROZEN, whose membership has not lapsed (a member who has had memberships but none ACTIVE/PENDING is "lapsed" and only appears with `membershipStatus: "EXPIRED"`). `FROZEN` = member status FROZEN. `NO_PLAN` = never had a membership. INACTIVE members are never messaged. Branch-scoped staff (no all-branches access) can only reach members of their branches; this scope is stored on the campaign and applied again at send time.
+Default population when no `membershipStatus` is given: members that are not deleted, with member status ACTIVE or FROZEN, whose membership has not lapsed (a member who has had memberships but none ACTIVE/PENDING is "lapsed" and only appears with `membershipStatus: "EXPIRED"` or `"ALL"`). `ALL` = everybody messageable, lapsed members included (use it for promotions); with `planIds` it matches any membership on those plans, as `EXPIRED` does. `FROZEN` = member status FROZEN. `NO_PLAN` = never had a membership. INACTIVE members are never messaged. Branch-scoped staff (no all-branches access) can only reach members of their branches; this scope is stored on the campaign and applied again at send time.
 
 `PICKED` mode: `pickedMemberIds` = member ids (uuid, 1..5000, deduped); every id must belong to the tenant and to a branch the staff user can reach, otherwise 404/422.
 
@@ -114,7 +114,8 @@ Hub data (quota at a glance + recent). Response `data`:
   ],                                    // always 5 entries in order PUSH, IN_APP, EMAIL, SMS, WHATSAPP
   "recent": [ /* up to 5 CampaignDto, newest first */ ],
   "automations": { "total": 9, "enabled": 8 },
-  "quietHours": { "start": "21:00", "end": "08:00", "channels": ["SMS", "WHATSAPP"], "timezoneBasis": "member branch" }
+  "quietHours": { "start": "21:00", "end": "08:00", "channels": ["SMS", "WHATSAPP"], "timezoneBasis": "member branch" },
+  "whatsappCampaignReady": false        // no approved WhatsApp template for the CAMPAIGN event (gym's own or platform): WhatsApp copies would be skipped
 }
 ```
 `disabledReason`: `null | "disabled_platform" | "disabled_tenant"` (platform ceiling off / the gym's own toggle off). `limit:null` = unlimited.

@@ -8,7 +8,7 @@ import { CHANNELS, DISABLED_REASON_COPY, QUIET_CHANNELS } from '../../constants'
 import { localTimezoneLabel, toLocalInputValue } from '../../lib/message';
 import { defaultScheduleValue, type ComposerState } from '../../lib/composer';
 import type { AudiencePreview, Channel, ChannelQuotaOverview, DisabledReason } from '../../types';
-import { CommsSwitch, FieldError } from '../common';
+import { Banner, CommsSwitch, FieldError } from '../common';
 import { ChannelDot } from '../common';
 import { StepCard } from './step-card';
 
@@ -54,6 +54,7 @@ export function ChannelsStep({
   channelError,
   scheduleError,
   scheduleLocked,
+  whatsappReady = true,
   disabled,
 }: {
   state: ComposerState;
@@ -64,6 +65,8 @@ export function ChannelsStep({
   scheduleError?: string;
   /** Editing a saved draft: the API cannot turn a draft into a scheduled send. */
   scheduleLocked?: string;
+  /** False when no approved WhatsApp template exists for staff-written messages. */
+  whatsappReady?: boolean;
   disabled?: boolean;
 }) {
   const quietRelevant = state.channels.some((c) => QUIET_CHANNELS.includes(c));
@@ -116,6 +119,11 @@ export function ChannelsStep({
         })}
       </div>
       <FieldError id="ch-err">{channelError}</FieldError>
+      {!whatsappReady && !states.WHATSAPP.disabledReason ? (
+        <Banner tone="warning" className="mt-3" title="WhatsApp is not ready for your own messages yet">
+          The platform team has to connect an approved WhatsApp template for gym messages first. Until then the WhatsApp copies are skipped; the other channels still go out.
+        </Banner>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap gap-2.5">
         <div className="flex items-center gap-2 rounded-xl border bg-muted/40 py-1 pl-2 pr-3.5 text-sm font-semibold">

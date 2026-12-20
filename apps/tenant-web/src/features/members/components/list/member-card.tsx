@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Calendar, MapPin, MessageCircle, MoreHorizontal, Phone, RefreshCw, UserCheck, Wallet } from 'lucide-react';
+import { Calendar, MapPin, MessageCircle, MoreHorizontal, Phone, RefreshCw, Send, UserCheck, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -10,17 +10,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { toAttendanceError, useManualCheckIn } from '@/features/attendance/hooks/use-attendance';
+import { isMessageable } from '@/features/communications/lib/quick-target';
 import { useCurrencySymbol } from '@/lib/currency';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { toMemberError, useRenewMembership } from '../../hooks/use-members';
 import type { MemberListItem } from '../../types';
 import { type Accent, ProgressBar, accentVar, formatMoney, tint } from '../detail/detail-ui';
-
-/** `9876543210` → `919876543210` for a `wa.me` link — prepends India's country code only when the stored number looks like a bare 10-digit local number, leaves anything else untouched rather than guessing. */
-function toWhatsAppNumber(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  return digits.length === 10 ? `91${digits}` : digits;
-}
 
 export type MemberCardAction = 'activate' | 'deactivate' | 'restore' | 'delete';
 
@@ -43,10 +38,13 @@ interface MemberCardProps {
   canAssignMembership: boolean;
   canRenew: boolean;
   canCheckIn: boolean;
+  canMessage: boolean;
+  /** `WHATSAPP` = open the message window with only WhatsApp on. */
+  onMessage: (only?: 'WHATSAPP') => void;
   onRequestAction: (action: MemberCardAction) => void;
 }
 
-export function MemberCard({ member: m, index, variant, selected, onToggleSelect, canManage, canDelete, canRestore, canAssignMembership, canRenew, canCheckIn, onRequestAction }: MemberCardProps) {
+export function MemberCard({ member: m, index, variant, selected, onToggleSelect, canManage, canDelete, canRestore, canAssignMembership, canRenew, canCheckIn, canMessage, onMessage, onRequestAction }: MemberCardProps) {
   const symbol = useCurrencySymbol();
   const renewMembership = useRenewMembership();
   const manualCheckIn = useManualCheckIn();
@@ -54,7 +52,7 @@ export function MemberCard({ member: m, index, variant, selected, onToggleSelect
   const tone = statusTone(m);
   const cm = m.currentMembership;
   const initials = m.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-  const selectable = canManage || canDelete || canRestore;
+  const selectable = canManage || canDelete || canRestore || canMessage;
 
   const start = cm ? new Date(cm.startDate).getTime() : 0;
   const end = cm ? new Date(cm.endDate).getTime() : 0;
@@ -116,11 +114,16 @@ export function MemberCard({ member: m, index, variant, selected, onToggleSelect
           <Phone className="size-3.5" /> Call
         </a>
       </Button>
-      <Button variant="outline" size="sm" className="min-w-[112px] flex-1" disabled={!m.phone} asChild>
-        <a href={m.phone ? `https://wa.me/${toWhatsAppNumber(m.phone)}` : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!m.phone}>
+      {canMessage && isMessageable(m) ? (
+        <Button variant="outline" size="sm" className="min-w-[112px] flex-1" disabled={!m.phone} onClick={() => onMessage('WHATSAPP')} aria-label={`WhatsApp ${m.name}`}>
           <MessageCircle className="size-3.5" /> WhatsApp
-        </a>
-      </Button>
+        </Button>
+      ) : null}
+      {canMessage && isMessageable(m) ? (
+        <Button variant="outline" size="sm" className="min-w-[112px] flex-1" onClick={() => onMessage()} aria-label={`Send message to ${m.name}`}>
+          <Send className="size-3.5" /> Message
+        </Button>
+      ) : null}
       {outstanding > 0 && !m.deletedAt ? (
         <Button variant="outline" size="sm" className="min-w-[112px] flex-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" asChild>
           <Link href={`/members/${m.id}`}>
@@ -210,7 +213,7 @@ export function MemberCard({ member: m, index, variant, selected, onToggleSelect
           </div>
         </div>
         {validity}
-        <div className="sm:w-[300px]">{actions}</div>
+        <div className="sm:w-[300px] xl:w-[368px]">{actions}</div>
         {menu ? <div className="rounded-lg bg-muted/60 [&_button]:text-foreground">{menu}</div> : null}
       </motion.article>
     );

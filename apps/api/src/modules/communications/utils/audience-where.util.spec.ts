@@ -20,6 +20,13 @@ describe('buildMemberWhere', () => {
     expect(has(buildMemberWhere(TENANT, {}, ctx), 'NOT')).toBe(true);
   });
 
+  it('ALL reaches lapsed members too, also when narrowed to a plan', () => {
+    const where = buildMemberWhere(TENANT, { membershipStatus: 'ALL', planIds: ['p1'] }, ctx);
+    expect(has(where, 'NOT')).toBe(false);
+    expect(clauses(where)[0]).toMatchObject({ tenantId: TENANT, deletedAt: null, status: { in: ['ACTIVE', 'FROZEN'] } });
+    expect(JSON.stringify(where)).toContain('"memberships":{"some":{"planId":{"in":["p1"]}}}');
+  });
+
   it('EXPIRED selects exactly the lapsed ones', () => {
     const where = buildMemberWhere(TENANT, { membershipStatus: 'EXPIRED' }, ctx);
     expect(has(where, 'NOT')).toBe(false);
