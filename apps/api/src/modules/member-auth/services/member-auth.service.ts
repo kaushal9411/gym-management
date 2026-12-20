@@ -107,18 +107,15 @@ export class MemberAuthService {
 
   /** Never reveals whether the phone matches an account — same silent-success contract as `forgotPassword`. */
   async requestPhoneLoginOtp(phone: string): Promise<void> {
-    const member = await this.findMemberByPhone(phone);
-    if (!member || !member.email) return; // nothing to deliver the code to yet
-    const credential = await this.credentials.findByMemberId(this.tenantId, member.id);
-    if (!credential || credential.status !== 'ACTIVE') return;
-    if (credential.lockedUntil && credential.lockedUntil.getTime() > Date.now()) return;
+    const member = await this.findPhoneLoginMember(phone);
+    if (!member) return;
 
     await this.issueOtp(member.id, member.email, `${member.firstName} ${member.lastName}`.trim(), member.phone);
   }
 
   async resendPhoneLoginOtp(phone: string): Promise<void> {
-    const member = await this.findMemberByPhone(phone);
-    if (!member || !member.email) return;
+    const member = await this.findPhoneLoginMember(phone);
+    if (!member) return;
 
     const lastIssuedAt = await this.otps.getLatestOtpIssuedAt(this.tenantId, member.id, 'MOBILE_LOGIN');
     if (lastIssuedAt && Date.now() - lastIssuedAt.getTime() < env.security.otpResendCooldownSeconds * 1000) {
@@ -434,6 +431,16 @@ export class MemberAuthService {
   }
 
   // ── internals ───────────────────────────────────────────────────────────
+
+  /** The member a phone code may be sent to, else null. Send and resend share it, so neither can issue a code that verify would then refuse. */
+  private async findPhoneLoginMember(phone: string) {
+    const member = await this.findMemberByPhone(phone);
+    if (!member?.email) return null; // nothing to deliver the code to yet
+    const credential = await this.credentials.findByMemberId(this.tenantId, member.id);
+    if (!credential || credential.status !== 'ACTIVE') return null;
+    if (credential.lockedUntil && credential.lockedUntil.getTime() > Date.now()) return null;
+    return { ...member, email: member.email };
+  }
 
   /**
    * Format-insensitive: "+91 98765 00000", "09876500000" and "9876500000" find the

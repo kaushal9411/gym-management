@@ -211,18 +211,30 @@ export class AuthService {
 
   // ── Phone-number login (OTP, delivered by email for now) ───────────────
 
+  /** Is this number on a staff account that phone login serves? Internal routing only — never tell the caller. */
+  async canUsePhoneLogin(phone: string): Promise<boolean> {
+    const user = await this.deps.userRepository.findByPhone(this.deps.tenantId, phone);
+    return user !== null && user.status !== 'SUSPENDED' && user.status !== 'PENDING_VERIFICATION';
+  }
+
+  /** The staff user a phone code may be sent to, else null — shared by send and resend. */
+  private async findPhoneLoginUser(phone: string) {
+    const user = await this.deps.userRepository.findByPhone(this.deps.tenantId, phone);
+    if (!user || user.status === 'SUSPENDED' || user.status === 'PENDING_VERIFICATION') return null;
+    if (user.status === 'LOCKED' && user.lockedUntil && user.lockedUntil.getTime() > Date.now()) return null;
+    return user;
+  }
+
   /** Never reveals whether the phone matches an account — same "always silently succeeds" contract as `forgotPassword`. */
   async requestPhoneLoginOtp(phone: string): Promise<void> {
-    const user = await this.deps.userRepository.findByPhone(this.deps.tenantId, phone);
+    const user = await this.findPhoneLoginUser(phone);
     if (!user) return;
-    if (user.status === 'SUSPENDED' || user.status === 'PENDING_VERIFICATION') return;
-    if (user.status === 'LOCKED' && user.lockedUntil && user.lockedUntil.getTime() > Date.now()) return;
 
     await this.issueOtp(user.id, 'MOBILE_LOGIN');
   }
 
   async resendPhoneLoginOtp(phone: string): Promise<void> {
-    const user = await this.deps.userRepository.findByPhone(this.deps.tenantId, phone);
+    const user = await this.findPhoneLoginUser(phone);
     if (!user) return; // never reveal account existence
 
     const lastIssuedAt = await this.deps.verificationRepository.getLatestOtpIssuedAt(this.deps.tenantId, user.id, 'MOBILE_LOGIN');

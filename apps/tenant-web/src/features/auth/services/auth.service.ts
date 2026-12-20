@@ -1,3 +1,4 @@
+import type { MemberProfile, MemberSessionTokens } from '@/features/member-portal/types';
 import { MOCK_HAPPY_PASSWORD, MOCK_VALID_OTP } from '../constants';
 import {
   AuthServiceError,
@@ -8,6 +9,7 @@ import {
   type Invitation,
   type LoginPayload,
   type LoginResult,
+  type PhoneLoginResult,
   type RegisterGymPayload,
   type ResetPasswordPayload,
   type SessionTokens,
@@ -33,10 +35,10 @@ export interface AuthService {
   verifyOtp(payload: VerifyOtpPayload): Promise<EstablishedSession>;
   resendOtp(email: string): Promise<void>;
 
-  // ── Phone-number login (OTP, delivered by email for now) ───────────────
+  // ── Phone-number login (one flow for staff and members; the server tells them apart) ───────────────
   requestPhoneOtp(phone: string): Promise<void>;
-  /** Same discriminated-union shape as `login()` — a 2FA-enabled account still returns `otp_required`/`mfa_setup_required` here, keyed by its real email. */
-  verifyPhoneOtp(phone: string, code: string): Promise<LoginResult>;
+  /** `login()`'s union plus `member` — a 2FA-enabled staff account still returns `otp_required`/`mfa_setup_required` here, keyed by its real email. */
+  verifyPhoneOtp(phone: string, code: string): Promise<PhoneLoginResult>;
   resendPhoneOtp(phone: string): Promise<void>;
 
   getInvitation(token: string): Promise<Invitation>;
@@ -95,6 +97,10 @@ interface MfaSetupRequiredDto {
   email: string;
   setupToken: string;
 }
+
+type PhoneLoginDto =
+  | ((AuthSuccessDto | OtpChallengeDto | MfaSetupRequiredDto) & { actorType: 'staff' })
+  | ({ actorType: 'member'; member: MemberProfile } & MemberSessionTokens);
 
 interface TwoFactorSetupDto {
   secret: string;
@@ -237,19 +243,20 @@ class HttpAuthService implements AuthService {
 
   async requestPhoneOtp(phone: string): Promise<void> {
     try {
-      await apiClient.post('/auth/phone-login/request-otp', { phone });
+      await apiClient.post('/auth/phone-login/request-otp', { phone, actorType: 'any' });
     } catch (error) {
       throw toAuthServiceError(error);
     }
   }
 
-  async verifyPhoneOtp(phone: string, code: string): Promise<LoginResult> {
+  async verifyPhoneOtp(phone: string, code: string): Promise<PhoneLoginResult> {
     try {
-      const res = await apiClient.post<ApiEnvelope<AuthSuccessDto | OtpChallengeDto | MfaSetupRequiredDto>>(
-        '/auth/phone-login/verify-otp',
-        { phone, code },
-      );
+      const res = await apiClient.post<ApiEnvelope<PhoneLoginDto>>('/auth/phone-login/verify-otp', { phone, code, actorType: 'any' });
       const data = res.data.data;
+      if (data.actorType === 'member') {
+        const { member, accessToken, refreshToken, accessTokenExpiresAt } = data;
+        return { kind: 'member', member, tokens: { accessToken, refreshToken, accessTokenExpiresAt } };
+      }
       if ('challenge' in data) {
         if (data.challenge === 'mfa_setup_required') return { kind: 'mfa_setup_required', email: data.email, setupToken: data.setupToken };
         return { kind: 'otp_required', email: data.email, flow: data.purpose };
@@ -262,7 +269,7 @@ class HttpAuthService implements AuthService {
 
   async resendPhoneOtp(phone: string): Promise<void> {
     try {
-      await apiClient.post('/auth/phone-login/resend-otp', { phone });
+      await apiClient.post('/auth/phone-login/resend-otp', { phone, actorType: 'any' });
     } catch (error) {
       throw toAuthServiceError(error);
     }

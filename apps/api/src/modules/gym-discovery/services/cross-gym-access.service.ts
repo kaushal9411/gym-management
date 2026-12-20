@@ -68,12 +68,20 @@ export class CrossGymAccessService {
    * way when nothing matches.
    */
   async requestPhoneOtp(phone: string, actorType: PhoneActor = 'any'): Promise<void> {
+    // One code per gym: where the number is on a usable staff account the staff code is the
+    // only one sent, so a person who is also a member there never gets two different codes.
+    const staffCodeGyms = new Set<string>();
     for (const plane of planesFor(actorType)) {
       const tenants = plane === 'staff' ? await this.staffTenantsByPhone(phone) : await this.memberTenantsByPhone(phone);
       for (const t of tenants) {
+        if (plane === 'member' && staffCodeGyms.has(t.id)) continue;
         try {
-          if (plane === 'staff') await buildAuthModule(t.id).requestPhoneLoginOtp(phone);
-          else await new MemberAuthService(t.id).requestPhoneLoginOtp(phone);
+          if (plane === 'staff') {
+            const auth = buildAuthModule(t.id);
+            if (!(await auth.canUsePhoneLogin(phone))) continue;
+            staffCodeGyms.add(t.id);
+            await auth.requestPhoneLoginOtp(phone);
+          } else await new MemberAuthService(t.id).requestPhoneLoginOtp(phone);
         } catch (error) {
           authLogger.warn('Cross-gym phone OTP request failed for one tenant', { tenantId: t.id, plane, error: (error as Error).message });
         }

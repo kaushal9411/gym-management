@@ -76,4 +76,23 @@ describe('MemberAuthService phone login: +91 / spaces / dashes / leading 0', () 
     await service.requestPhoneLoginOtp('9876500000');
     expect(state.emitted).toEqual([]);
   });
+
+  it.each([
+    ['no portal access', null],
+    ['suspended', { id: 'cred-1', status: 'SUSPENDED', lockedUntil: null }],
+    ['not activated yet', { id: 'cred-1', status: 'PENDING_ACTIVATION', lockedUntil: null }],
+    ['locked', { id: 'cred-1', status: 'ACTIVE', lockedUntil: new Date(Date.now() + 60_000) }],
+  ])('resend follows the same rule as send (%s): no code that verify would refuse', async (_label, credential) => {
+    state.members = [member('m1', '9876500000')];
+    state.credential = credential;
+    await service.requestPhoneLoginOtp('9876500000');
+    await service.resendPhoneLoginOtp('9876500000');
+    expect(state.emitted).toEqual([]);
+  });
+
+  it('resend issues a code to an active member', async () => {
+    state.members = [member('m1', '9876500000')];
+    await service.resendPhoneLoginOtp('9876500000');
+    expect(state.emitted).toHaveLength(1);
+  });
 });

@@ -605,7 +605,7 @@ void main() {
       await _frames(tester, 4);
 
       expect(
-        find.text('Enter the 6-digit code from your email'),
+        find.text('Enter the 6-digit code'),
         findsOneWidget,
       );
       verifyNever(

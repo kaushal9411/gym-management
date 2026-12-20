@@ -8,6 +8,7 @@ import { sendSuccess } from '../../../core/http/response';
 import { cache } from '../../../infrastructure/cache/redis';
 import { tenantRepository } from '../../tenants/repository/tenant.repository';
 import { tenantService } from '../../tenants/service/tenant.service';
+import { GymPhoneLoginService } from '../services/gym-phone-login.service';
 import { buildAuthModule } from '../utils/auth-module.factory';
 import type {
   changePasswordSchema,
@@ -128,15 +129,22 @@ export class AuthController {
 
   async requestPhoneLoginOtp(req: TypedBodyRequest<z.infer<typeof phoneLoginRequestSchema>>, res: Response): Promise<void> {
     const tenant = requireTenant(req);
-    const authService = buildAuthModule(tenant.id);
-    await authService.requestPhoneLoginOtp(req.body.phone);
+    if (req.body.actorType === 'any') await new GymPhoneLoginService(tenant).requestOtp(req.body.phone);
+    else await buildAuthModule(tenant.id).requestPhoneLoginOtp(req.body.phone);
     sendSuccess(res, null, 'If a matching account exists, a code has been sent.');
   }
 
   async verifyPhoneLoginOtp(req: TypedBodyRequest<z.infer<typeof phoneLoginVerifySchema>>, res: Response): Promise<void> {
     const tenant = requireTenant(req);
-    const authService = buildAuthModule(tenant.id);
-    const result = await authService.verifyPhoneLoginOtp(req.body.phone, req.body.code, deviceInfo(req));
+    const { phone, code, actorType } = req.body;
+    if (actorType === 'any') {
+      const any = await new GymPhoneLoginService(tenant).verifyOtp(phone, code, deviceInfo(req));
+      // The refresh cookie belongs to the staff plane; a member session only ever travels in the body.
+      if (any.actorType === 'staff' && !('challenge' in any)) setRefreshCookie(res, any.refreshToken, new Date(Date.now() + env.jwt.refreshTtlDays * 86_400_000));
+      sendSuccess(res, any, 'challenge' in any ? 'Verification code required' : 'Login successful');
+      return;
+    }
+    const result = await buildAuthModule(tenant.id).verifyPhoneLoginOtp(phone, code, deviceInfo(req));
 
     if ('challenge' in result) {
       sendSuccess(res, result, 'Verification code required', 200);
@@ -149,8 +157,8 @@ export class AuthController {
 
   async resendPhoneLoginOtp(req: TypedBodyRequest<z.infer<typeof phoneLoginRequestSchema>>, res: Response): Promise<void> {
     const tenant = requireTenant(req);
-    const authService = buildAuthModule(tenant.id);
-    await authService.resendPhoneLoginOtp(req.body.phone);
+    if (req.body.actorType === 'any') await new GymPhoneLoginService(tenant).resendOtp(req.body.phone);
+    else await buildAuthModule(tenant.id).resendPhoneLoginOtp(req.body.phone);
     sendSuccess(res, null, 'If the account exists, a new code has been sent.');
   }
 

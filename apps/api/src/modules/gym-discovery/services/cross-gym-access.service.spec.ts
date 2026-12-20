@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   staffVerify: new Map<string, () => unknown>(),
   memberVerify: new Map<string, () => unknown>(),
   failingTenants: new Set<string>(),
+  /** Gyms where the matching staff account may not use phone login (suspended / unverified). */
+  blockedStaff: new Set<string>(),
 }));
 
 vi.mock('../../../infrastructure/database/prisma', () => ({
@@ -37,6 +39,7 @@ vi.mock('../../authentication/utils/auth-module.factory', () => ({
       if (state.failingTenants.has(tenantId)) throw new Error('boom');
       state.staffCalls.push(`forgot:${tenantId}:${email}`);
     },
+    canUsePhoneLogin: async () => !state.blockedStaff.has(tenantId),
     requestPhoneLoginOtp: async (phone: string) => void state.staffCalls.push(`otp:${tenantId}:${phone}`),
     verifyPhoneLoginOtp: async () => state.staffVerify.get(tenantId)?.() ?? Promise.reject(new AppError(ErrorCode.OTP_INVALID, 'bad', 401)),
   }),
@@ -71,6 +74,7 @@ describe('CrossGymAccessService — forgot password / phone login with no gym pi
     state.staffVerify = new Map();
     state.memberVerify = new Map();
     state.failingTenants = new Set();
+    state.blockedStaff = new Set();
   });
 
   it('forgot password: an email runs the staff flow in EVERY matching gym', async () => {
@@ -269,6 +273,23 @@ describe('CrossGymAccessService — forgot password / phone login with no gym pi
       state.members = [{ tenant: tenant('m1') }];
       state.memberVerify.set('m1', () => ({ accessToken: 'mt', member: { id: 'm' } }));
       expect(await service.verifyPhoneOtp('9876500000', 'any', '123456', {})).toMatchObject({ actorType: 'member', tenantSlug: 'slug-m1', accessToken: 'mt' });
+    });
+
+    it('request: staff AND member in the same gym gets one code only — the staff one', async () => {
+      state.users = [{ tenant: tenant('a') }];
+      state.members = [{ tenant: tenant('a') }, { tenant: tenant('m1') }];
+      await service.requestPhoneOtp('9876500000');
+      expect(state.staffCalls).toEqual(['otp:a:9876500000']);
+      expect(state.memberCalls).toEqual(['otp:m1:9876500000']);
+    });
+
+    it('request: a suspended staff account does not block the same person as a member', async () => {
+      state.users = [{ tenant: tenant('a') }];
+      state.members = [{ tenant: tenant('a') }];
+      state.blockedStaff.add('a');
+      await service.requestPhoneOtp('9876500000');
+      expect(state.staffCalls).toEqual([]);
+      expect(state.memberCalls).toEqual(['otp:a:9876500000']);
     });
 
     it('verify: a phone on BOTH planes resolves to whichever plane the code belongs to', async () => {

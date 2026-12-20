@@ -1,3 +1,5 @@
+import type { MemberProfile, MemberSessionTokens } from '@/features/member-portal/types';
+
 /** Roles mirrored from shared-constants (backend arrives in a later phase). */
 export type UserRole = 'OWNER' | 'MANAGER' | 'TRAINER' | 'RECEPTIONIST' | 'MEMBER';
 
@@ -132,6 +134,9 @@ export type LoginResult =
   | ({ kind: 'success' } & EstablishedSession)
   | { kind: 'otp_required'; email: string; flow: OtpFlow }
   | { kind: 'mfa_setup_required'; email: string; setupToken: string };
+
+/** Phone login serves staff and members alike, so a verified code may also open a member-portal session. */
+export type PhoneLoginResult = LoginResult | { kind: 'member'; member: MemberProfile; tokens: MemberSessionTokens };
 
 /** Returned by both the self-service and mandatory-grace 2FA setup flows — same shape either way. */
 export interface TwoFactorSetup {

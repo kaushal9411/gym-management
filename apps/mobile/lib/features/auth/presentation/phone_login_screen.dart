@@ -13,8 +13,9 @@ import 'phone_otp_screen.dart';
 /// staff/member switch because nobody has to say who they are. The 10-digit
 /// Indian mobile number goes to `POST /public/auth/phone-login/request-otp`
 /// (no `actorType`), the server looks for it in both the staff and the member
-/// plane of every gym and emails a code to each matching account, and always
-/// answers the same generic 200 — it never reveals whether the number has an
+/// plane of every gym and sends one code per matching gym (WhatsApp, SMS or
+/// email; someone who is both staff and member there gets the staff code), and
+/// always answers the same generic 200 — it never reveals whether the number has an
 /// account. The gym AND the role are only learnt when the code is verified
 /// (see [PhoneOtpScreen]).
 ///
@@ -108,7 +109,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen>
       hero: AuthHero(
         pulse: _motion.aurora,
         title: 'Use your phone',
-        subtitle: 'We\'ll email a one-time code to the account on file',
+        subtitle: 'We\'ll send a one-time code by WhatsApp, SMS or email',
         icon: Icons.sms_rounded,
       ),
       card: AuthGlassCard(
@@ -138,8 +139,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen>
             const Align(
               alignment: Alignment.centerLeft,
               child: AuthChip(
-                label: 'Staff & members · code sent to your email',
-                icon: Icons.mark_email_unread_outlined,
+                label: 'One login for staff & members',
+                icon: Icons.groups_2_outlined,
               ),
             ),
             const SizedBox(height: 20),

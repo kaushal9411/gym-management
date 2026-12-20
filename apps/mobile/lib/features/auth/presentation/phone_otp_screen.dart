@@ -24,7 +24,8 @@ class PhoneOtpScreenArgs {
   final String phone;
 }
 
-/// Step 2 of "Use phone number": the 6-digit code that was emailed. Same
+/// Step 2 of "Use phone number": the 6-digit code. The screen never claims one
+/// was sent, because the server never says whether the number is known. Same
 /// visual system as [LoginScreen] (`auth_widgets.dart`) — glass digit boxes,
 /// shimmering verify button, shake + haptic on a wrong code, resend countdown,
 /// "Change number", and a drawn check-mark before the session starts.
@@ -185,7 +186,7 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen>
       _verify(otp.code);
       return;
     }
-    setState(() => _error = 'Enter the 6-digit code from your email');
+    setState(() => _error = 'Enter the 6-digit code');
     _motion.failFeedback(context);
   }
 
@@ -229,10 +230,11 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen>
         title: _success ? 'Verified' : 'Enter your code',
         subtitle: _success
             ? 'Signing you in…'
-            : 'We emailed a 6-digit code for $_prettyPhone',
+            : 'If $_prettyPhone is registered with a gym and has portal access, '
+                'a 6-digit code is on its way',
         icon: _success
             ? Icons.verified_rounded
-            : Icons.mark_email_unread_rounded,
+            : Icons.sms_rounded,
       ),
       card: AuthGlassCard(
         child: AnimatedSwitcher(
@@ -249,8 +251,8 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen>
         ),
       ),
       footer: const AuthFooter(
-        note: 'The code is emailed to the address on your account.\n'
-            'It expires after a few minutes.',
+        note: 'The code comes by WhatsApp, SMS or email.\n'
+            'It expires in 5 minutes.',
       ),
     );
   }

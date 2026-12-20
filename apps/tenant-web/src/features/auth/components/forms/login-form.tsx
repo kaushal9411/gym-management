@@ -15,8 +15,7 @@ import { Label } from '@/components/ui/label';
 import { LoadingButton } from '@/components/ui/loading-button';
 import { cn } from '@/lib/utils';
 import { MEMBER_PORTAL_ROUTES } from '@/features/member-portal/constants';
-import { useMemberAuth, useMemberLogin, useMemberRequestPhoneOtp } from '@/features/member-portal/hooks/use-member-auth';
-import { toMemberAuthServiceError } from '@/features/member-portal/services/member-api-client';
+import { useMemberAuth, useMemberLogin } from '@/features/member-portal/hooks/use-member-auth';
 import { TenantLogo } from '@/features/tenant/components/tenant-logo';
 import { continueToGym, discoverGyms, PlatformLoginError, requestPasswordResetAnywhere, type DiscoveredGym } from '@/features/tenant/platform-login';
 import { buildPlatformLoginUrl } from '@/features/tenant/subdomain-urls';
@@ -103,7 +102,6 @@ export function LoginForm() {
   const login = useLogin();
   const memberLogin = useMemberLogin();
   const requestPhoneOtp = useRequestPhoneOtp();
-  const memberRequestPhoneOtp = useMemberRequestPhoneOtp();
   const { isAuthenticated: isMemberAuthenticated, isBootstrapping: isMemberBootstrapping } = useMemberAuth();
   const tenant = useTenant();
   const authenticatedUser = useAppSelector((state) => state.auth.user);
@@ -112,9 +110,7 @@ export function LoginForm() {
   const [ripples, setRipples] = React.useState<{ id: number; x: number; y: number }[]>([]);
   const rippleId = React.useRef(0);
 
-  // Phone numbers can't self-disambiguate staff vs. member the way email/Member-ID can — explicit pill, shown only in phone mode.
   const [mode, setMode] = React.useState<'password' | 'phone'>('password');
-  const [phoneRole, setPhoneRole] = React.useState<'staff' | 'member'>('staff');
 
   // Bare/platform host only (no gym in the address): the gym is discovered from the credentials, not asked for first.
   const isPlatform = tenant.id === 'platform';
@@ -282,13 +278,10 @@ export function LoginForm() {
 
   const onSubmitPhone = phoneForm.handleSubmit((values) => {
     setInlineError(null);
-    const onSuccess = () => router.push(`${AUTH_ROUTES.verifyPhoneOtp}?phone=${encodeURIComponent(values.phone)}&role=${phoneRole}`);
-    const onError = (error: unknown) => {
-      const message = phoneRole === 'member' ? toMemberAuthServiceError(error).message : toAuthError(error).message;
-      setInlineError({ locked: false, message });
-    };
-    if (phoneRole === 'member') memberRequestPhoneOtp.mutate(values.phone, { onSuccess, onError });
-    else requestPhoneOtp.mutate(values.phone, { onSuccess, onError });
+    requestPhoneOtp.mutate(values.phone, {
+      onSuccess: () => router.push(`${AUTH_ROUTES.verifyPhoneOtp}?phone=${encodeURIComponent(values.phone)}`),
+      onError: (error) => setInlineError({ locked: false, message: toAuthError(error).message }),
+    });
   });
 
   // Already signed in (e.g. navigated back to /login manually) — bounce to whichever plane's dashboard.
@@ -298,7 +291,7 @@ export function LoginForm() {
   }, [authenticatedUser, isMemberAuthenticated, isMemberBootstrapping, router]);
 
   const isSubmitting = login.isPending || memberLogin.isPending || platformPending;
-  const isSendingPhoneOtp = requestPhoneOtp.isPending || memberRequestPhoneOtp.isPending;
+  const isSendingPhoneOtp = requestPhoneOtp.isPending;
   const identifierValue = form.watch('identifier');
   const passwordValue = form.watch('password');
   const phoneValue = phoneForm.watch('phone');
@@ -498,22 +491,6 @@ export function LoginForm() {
 
                   {mode === 'phone' ? (
                     <form onSubmit={onSubmitPhone} noValidate className="space-y-5" style={{ marginTop: inlineError?.message ? '1.25rem' : 0 }}>
-                      <div className="flex gap-1.5 rounded-lg border border-foreground/10 bg-foreground/4 p-1">
-                        {(['staff', 'member'] as const).map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() => setPhoneRole(r)}
-                            className={cn(
-                              'flex-1 rounded-md py-2 text-xs font-semibold uppercase tracking-wide transition-colors',
-                              phoneRole === r ? 'bg-orange-500/90 text-white shadow-sm' : 'text-white/50 hover:text-white/80',
-                            )}
-                          >
-                            {r === 'staff' ? 'Staff' : 'Member'}
-                          </button>
-                        ))}
-                      </div>
-
                       <div className="space-y-2">
                         <Label htmlFor="phone" className="text-xs font-medium uppercase tracking-wide text-foreground/60">
                           Mobile number

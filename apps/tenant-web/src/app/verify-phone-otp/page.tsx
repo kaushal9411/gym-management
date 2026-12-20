@@ -6,7 +6,7 @@ import { MaintenanceGate } from '@/features/auth/components/status/maintenance-g
 export const metadata: Metadata = { title: 'Verify code' };
 
 interface VerifyPhoneOtpPageProps {
-  searchParams: Promise<{ phone?: string; role?: string }>;
+  searchParams: Promise<{ phone?: string }>;
 }
 
 /**
@@ -17,11 +17,10 @@ interface VerifyPhoneOtpPageProps {
  * background/chrome still mounted underneath, just visually covered.
  */
 export default async function VerifyPhoneOtpPage({ searchParams }: VerifyPhoneOtpPageProps) {
-  const { phone = '', role = 'staff' } = await searchParams;
-  const safeRole = role === 'member' ? 'member' : 'staff';
+  const { phone = '' } = await searchParams;
   return (
     <MaintenanceGate>
-      <PhoneOtpForm phone={phone} role={safeRole} />
+      <PhoneOtpForm phone={phone} />
     </MaintenanceGate>
   );
 }

@@ -2,10 +2,12 @@
 
 import { useMutation, useQuery } from '@tanstack/react-query';
 
+import { memberSessionEstablished } from '@/features/member-portal/store/member-auth-slice';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { authService } from '../services/auth.service';
 import {
   authFailed,
+  authReset,
   authStarted,
   otpChallengeIssued,
   selectIsAuthenticated,
@@ -92,14 +94,17 @@ export function useRequestPhoneOtp() {
   return useMutation({ mutationFn: authService.requestPhoneOtp.bind(authService) });
 }
 
-/** Same success/challenge handling as `useLogin` — a 2FA-enabled account still challenges after a successful phone OTP. */
+/** Staff results are handled like `useLogin` (2FA still challenges after a correct code); a member result opens the member-portal session instead. */
 export function useVerifyPhoneOtp() {
   const dispatch = useAppDispatch();
   return useMutation({
     mutationFn: ({ phone, code }: { phone: string; code: string }) => authService.verifyPhoneOtp(phone, code),
     onMutate: () => dispatch(authStarted()),
     onSuccess: (result) => {
-      if (result.kind === 'success') {
+      if (result.kind === 'member') {
+        dispatch(authReset());
+        dispatch(memberSessionEstablished({ member: result.member, tokens: result.tokens }));
+      } else if (result.kind === 'success') {
         dispatch(sessionEstablished({ user: result.user, permissions: result.permissions, tokens: result.tokens }));
       } else if (result.kind === 'otp_required') {
         dispatch(otpChallengeIssued({ email: result.email, flow: result.flow }));

@@ -72,12 +72,17 @@ export const resendOtpSchema = z.object({
 /** Loose — server remains the authority on real validity; this just rejects obvious junk. */
 export const phoneSchema = z.string().trim().min(7).max(20);
 
+/** `any` = one login for staff and members of this gym (the web login page); `staff` (default) keeps the original staff-only behaviour. */
+const phoneLoginActor = z.enum(['staff', 'any']).default('staff');
+
 export const phoneLoginRequestSchema = z.object({
   phone: phoneSchema,
+  actorType: phoneLoginActor,
 });
 
 export const phoneLoginVerifySchema = z.object({
   phone: phoneSchema,
+  actorType: phoneLoginActor,
   code: otpCodeSchema,
 });
 

@@ -60,7 +60,7 @@ export const unifiedLoginSchema = z.object({
   rememberMe: z.boolean(),
 });
 
-/** Role is picked separately (a small pill toggle, not part of this schema) — phone numbers don't self-disambiguate staff vs. member the way email/Member-ID do. */
+/** Staff and members share this form — the server works out which one the number belongs to. */
 export const phoneLoginSchema = z.object({
   phone: phoneSchema,
 });

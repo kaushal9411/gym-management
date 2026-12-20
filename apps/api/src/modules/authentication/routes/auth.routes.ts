@@ -166,12 +166,12 @@ authRouter.post(
  *   post:
  *     tags: [Authentication]
  *     summary: Request an OTP to log in by phone number instead of password
- *     description: Always returns 200 — never reveals whether the phone matches an account. The code is emailed to the account's address for now (SMS is a future channel swap, see `OtpChannel`).
+ *     description: Always returns 200 — never reveals whether the phone matches an account. The code goes out by email, SMS and WhatsApp (whichever are set up). `actorType=any` is one login for staff and members of this gym — a number on an active staff account gets the staff code, any other number the member code.
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
- *           schema: { type: object, required: [phone], properties: { phone: { type: string, example: "+1 555 0100" } } }
+ *           schema: { type: object, required: [phone], properties: { phone: { type: string, example: "+1 555 0100" }, actorType: { type: string, enum: [staff, any], default: staff } } }
  *     responses:
  *       200: { description: "If a matching account exists, a code has been sent." }
  *       429: { $ref: '#/components/responses/RateLimited' }
@@ -189,7 +189,7 @@ authRouter.post(
  *   post:
  *     tags: [Authentication]
  *     summary: Complete phone-number login with the emailed OTP
- *     description: Replaces the password step only — returns the same AuthSuccess/OTP-challenge/MFA-setup-challenge shape as `/auth/login`, so an account with mandatory 2FA still gets challenged afterward.
+ *     description: Replaces the password step only — returns the same AuthSuccess/OTP-challenge/MFA-setup-challenge shape as `/auth/login`, so an account with mandatory 2FA still gets challenged afterward. With `actorType=any` the answer also carries `actorType` (`staff` | `member`); a member gets the `/member/auth/login` shape.
  *     requestBody:
  *       required: true
  *       content:
@@ -197,7 +197,7 @@ authRouter.post(
  *           schema:
  *             type: object
  *             required: [phone, code]
- *             properties: { phone: { type: string }, code: { type: string, example: "123456" } }
+ *             properties: { phone: { type: string }, code: { type: string, example: "123456" }, actorType: { type: string, enum: [staff, any], default: staff } }
  *     responses:
  *       200: { content: { application/json: { schema: { $ref: '#/components/schemas/AuthSuccess' } } } }
  *       401: { description: "Code invalid or expired" }
@@ -220,7 +220,7 @@ authRouter.post(
  *       required: true
  *       content:
  *         application/json:
- *           schema: { type: object, required: [phone], properties: { phone: { type: string } } }
+ *           schema: { type: object, required: [phone], properties: { phone: { type: string }, actorType: { type: string, enum: [staff, any], default: staff } } }
  *     responses:
  *       200: { description: "If the account exists, a new code has been sent." }
  *       429: { $ref: '#/components/responses/RateLimited' }

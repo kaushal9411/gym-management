@@ -9,8 +9,6 @@ import { toast } from 'sonner';
 
 import { LoadingButton } from '@/components/ui/loading-button';
 import { MEMBER_PORTAL_ROUTES } from '@/features/member-portal/constants';
-import { useMemberResendPhoneOtp, useMemberVerifyPhoneOtp } from '@/features/member-portal/hooks/use-member-auth';
-import { toMemberAuthServiceError } from '@/features/member-portal/services/member-api-client';
 import { TenantLogo } from '@/features/tenant/components/tenant-logo';
 import { useTenant } from '@/features/tenant/tenant-provider';
 import { AUTH_ROUTES, OTP_LENGTH, OTP_RESEND_COOLDOWN_SECONDS, POST_LOGIN_REDIRECT } from '../../constants';
@@ -24,7 +22,6 @@ import { OtpInput } from '../otp-input';
 
 interface PhoneOtpFormProps {
   phone: string;
-  role: 'staff' | 'member';
 }
 
 const containerVariants = {
@@ -42,20 +39,18 @@ const DARK_OTP_BOX_CLASS = 'border-white/15 bg-white/4 text-white focus-visible:
 /**
  * Sibling of `OtpForm` rather than an extension of it — that component is
  * keyed to a staff email and the existing `useVerifyOtp`/`useResendOtp`
- * hooks; phone login needs to branch on role (staff vs. member) to two
- * entirely different backends/sessions, which didn't fit cleanly there.
+ * hooks. One form serves staff and members: the server works out whose number
+ * it is, and the verify result says which session was opened.
  * Visually mirrors `LoginForm`'s own-page neon shell (not the shared
  * `(auth)` split-screen layout) — same `LoginHero`, glass card and
  * gradient-ripple button, so the phone-login flow reads as one continuous
  * experience rather than handing off to a differently-themed page.
  */
-export function PhoneOtpForm({ phone, role }: PhoneOtpFormProps) {
+export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
   const router = useRouter();
   const tenant = useTenant();
-  const verifyStaffOtp = useVerifyPhoneOtp();
-  const resendStaffOtp = useResendPhoneOtp();
-  const verifyMemberOtp = useMemberVerifyPhoneOtp();
-  const resendMemberOtp = useMemberResendPhoneOtp();
+  const verifyOtp = useVerifyPhoneOtp();
+  const resendOtp = useResendPhoneOtp();
   const countdown = useCountdown(OTP_RESEND_COOLDOWN_SECONDS);
 
   const [code, setCode] = React.useState('');
@@ -64,20 +59,13 @@ export function PhoneOtpForm({ phone, role }: PhoneOtpFormProps) {
   const [ripples, setRipples] = React.useState<{ id: number; x: number; y: number }[]>([]);
   const rippleId = React.useRef(0);
 
-  const isPending = role === 'staff' ? verifyStaffOtp.isPending : verifyMemberOtp.isPending;
-  const isResending = role === 'staff' ? resendStaffOtp.isPending : resendMemberOtp.isPending;
+  const isPending = verifyOtp.isPending;
+  const isResending = resendOtp.isPending;
 
   // Guard: this screen requires a pending challenge context.
   React.useEffect(() => {
     if (!phone) router.replace(AUTH_ROUTES.login);
   }, [phone, router]);
-
-  const onError = (err: unknown, resetField: () => void) => {
-    const message = role === 'staff' ? toAuthError(err).message : toMemberAuthServiceError(err).message;
-    setError(message);
-    resetField();
-    setShake((s) => s + 1);
-  };
 
   const submit = (value: string) => {
     const parsed = otpSchema.safeParse(value);
@@ -87,21 +75,7 @@ export function PhoneOtpForm({ phone, role }: PhoneOtpFormProps) {
     }
     setError(null);
 
-    if (role === 'member') {
-      verifyMemberOtp.mutate(
-        { phone, code: parsed.data },
-        {
-          onSuccess: ({ member }) => {
-            toast.success(`Welcome back, ${member.name.split(' ')[0]}!`);
-            router.push(MEMBER_PORTAL_ROUTES.dashboard);
-          },
-          onError: (err) => onError(err, () => setCode('')),
-        },
-      );
-      return;
-    }
-
-    verifyStaffOtp.mutate(
+    verifyOtp.mutate(
       { phone, code: parsed.data },
       {
         onSuccess: (result) => {
@@ -113,23 +87,29 @@ export function PhoneOtpForm({ phone, role }: PhoneOtpFormProps) {
             router.push(`${AUTH_ROUTES.mfaSetup}?email=${encodeURIComponent(result.email)}&setupToken=${encodeURIComponent(result.setupToken)}`);
             return;
           }
-          toast.success(`Welcome back, ${result.user.name.split(' ')[0]}!`);
-          router.push(POST_LOGIN_REDIRECT);
+          const name = result.kind === 'member' ? result.member.name : result.user.name;
+          toast.success(`Welcome back, ${name.split(' ')[0]}!`);
+          router.push(result.kind === 'member' ? MEMBER_PORTAL_ROUTES.dashboard : POST_LOGIN_REDIRECT);
         },
-        onError: (err) => onError(err, () => setCode('')),
+        onError: (err) => {
+          setError(toAuthError(err).message);
+          setCode('');
+          setShake((s) => s + 1);
+        },
       },
     );
   };
 
   const handleResend = () => {
-    const onSuccess = () => {
-      toast.success(`A new code was sent to the email on file for ${maskPhone(phone)}`);
-      countdown.restart(OTP_RESEND_COOLDOWN_SECONDS);
-      setCode('');
-      setError(null);
-    };
-    if (role === 'member') resendMemberOtp.mutate(phone, { onSuccess });
-    else resendStaffOtp.mutate(phone, { onSuccess });
+    resendOtp.mutate(phone, {
+      onSuccess: () => {
+        toast.success(`If ${maskPhone(phone)} is registered, a new code is on its way.`);
+        countdown.restart(OTP_RESEND_COOLDOWN_SECONDS);
+        setCode('');
+        setError(null);
+      },
+      onError: (err) => setError(toAuthError(err).message),
+    });
   };
 
   function spawnRipple(e: React.MouseEvent<HTMLButtonElement>) {
@@ -199,7 +179,7 @@ export function PhoneOtpForm({ phone, role }: PhoneOtpFormProps) {
               <div className="mb-6 space-y-1 text-center">
                 <h1 className="text-2xl font-bold tracking-tight text-white">Enter the verification code</h1>
                 <p className="text-sm text-white/50">
-                  We sent a {OTP_LENGTH}-digit code to the email on file for {maskPhone(phone)}. It expires in 5 minutes.
+                  If {maskPhone(phone)} is registered with this gym and has portal access, a {OTP_LENGTH}-digit code is on its way by WhatsApp, SMS or email. It expires in 5 minutes.
                 </p>
               </div>
 
