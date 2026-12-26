@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 
 import { AppError, ConflictError, NotFoundError } from '../../../core/errors/app-error';
 import { ErrorCode } from '../../../core/errors/error-codes';
+import { businessDay } from '../../../core/utils/business-time';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { assertBranchAccess } from '../../authentication/middlewares/branch-access.middleware';
 import { AuditLogRepository } from '../../authentication/repositories/audit-log.repository';
@@ -10,7 +11,7 @@ import { MemberBalanceService } from '../../finance/services/member-balance.serv
 import type { MembershipTransferDto, MembershipTransferPreviewDto, TransferMembershipInput } from '../dto/member.dto';
 import { MemberRepository, type MemberRow } from '../repositories/member.repository';
 import { MembershipRepository } from '../repositories/membership.repository';
-import { addDuration } from '../utils/duration.util';
+import { addDayDuration } from '../utils/duration.util';
 
 const DAY_MS = 86_400_000;
 
@@ -124,7 +125,9 @@ export class MembershipTransferService {
     const plan = await this.db.membershipPlan.findFirst({ where: { id: current.planId, tenantId: this.tenantId } });
     if (!plan) throw new NotFoundError('The membership plan for this membership no longer exists.');
     const now = new Date();
-    const endDate = addDuration(now, plan.durationValue, plan.durationType);
+    // The receiver's membership starts on India's calendar day (the UTC date lags until 05:30 IST).
+    const today = businessDay();
+    const endDate = addDayDuration(today, plan.durationValue, plan.durationType);
     const { daysUsed, daysRemaining } = this.usage(current.startDate, current.endDate, now);
     // The fee can never exceed what the membership itself cost — a default set higher than this plan's price is clamped, an explicit higher fee is rejected.
     const price = Number(current.priceAtAssignment);
@@ -140,9 +143,9 @@ export class MembershipTransferService {
       tenantId: this.tenantId,
       memberId: to.id,
       planId: current.planId,
-      startDate: now,
+      startDate: today,
       endDate,
-      durationDays: Math.max(1, Math.round((endDate.getTime() - now.getTime()) / DAY_MS)),
+      durationDays: Math.max(1, Math.round((endDate.getTime() - today.getTime()) / DAY_MS)),
       priceAtAssignment: current.priceAtAssignment,
       status: 'ACTIVE',
       autoRenew: false,

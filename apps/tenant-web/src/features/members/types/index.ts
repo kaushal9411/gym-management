@@ -313,6 +313,8 @@ export interface AssignMembershipPayload {
   startDate?: string;
   autoRenew?: boolean;
   targetWeight?: number;
+  /** One-off staff discount on this membership's total — lowers what the member owes. */
+  discount?: number;
 }
 
 export interface RenewMembershipPayload {

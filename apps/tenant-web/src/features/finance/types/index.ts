@@ -264,7 +264,8 @@ export interface RefundPaymentPayload {
 
 /** `GET /income` / `GET /expenses` — page envelope plus totals over the WHOLE filtered result (not just this page). */
 export interface LedgerListResponse<T> extends Paginated<T> {
-  summary?: { total: string; count: number; average: string };
+  /** Income: `total` is net of refunds and `gross`/`refunds` show the split; expenses send neither. */
+  summary?: { total: string; count: number; average: string; gross?: string; refunds?: string };
 }
 
 /** `GET /income/analytics` and `GET /expenses/analytics` share one shape (perm `finance:view`). Money = decimal strings. */
@@ -319,6 +320,8 @@ export interface Income {
   branch: BranchSummary | null;
   description: string | null;
   sourcePaymentId: string | null;
+  /** Refunded on this row's payment ("0.00" for manual income); the row counts as amount − refundedAmount. */
+  refundedAmount?: string;
   recordedBy: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;

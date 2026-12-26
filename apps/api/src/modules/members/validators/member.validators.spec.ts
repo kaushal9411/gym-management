@@ -111,6 +111,11 @@ describe('member validators', () => {
       expect(assignMembershipSchema.safeParse(base).success).toBe(true);
     });
 
+    it('accepts a one-off staff discount and rejects a negative one', () => {
+      expect(assignMembershipSchema.safeParse({ ...base, discount: 100 }).success).toBe(true);
+      expect(assignMembershipSchema.safeParse({ ...base, discount: -1 }).success).toBe(false);
+    });
+
     it('accepts an optional targetWeight (Prompt 82)', () => {
       expect(assignMembershipSchema.safeParse({ ...base, targetWeight: 70 }).success).toBe(true);
     });

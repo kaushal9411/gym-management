@@ -172,21 +172,21 @@ export function revenueSummary(d: {
       },
       {
         key: 'payments',
-        label: 'Payments',
+        label: 'Income entries',
         value: d.count.total,
         previous: d.count.previousTotal,
         format: 'number',
       },
       {
         key: 'average',
-        label: 'Average payment',
+        label: 'Average entry',
         value: money(ratio(d.amount.total, d.count.total)),
         previous: money(ratio(d.amount.previousTotal, d.count.previousTotal)),
         format: 'money',
       },
     ],
     breakdowns: [
-      { key: 'by-method', title: 'Revenue by method', kind: 'donut', items: items(d.byMethod) },
+      { key: 'by-method', title: 'Revenue by source', kind: 'donut', items: items(d.byMethod) },
     ],
     series: buildDailySeries('Daily revenue', d.range, d.previousRange, d.byDay),
   };

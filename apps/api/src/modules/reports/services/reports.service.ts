@@ -1,4 +1,5 @@
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
+import { expenseBranchWhere, ledgerBranchWhere, ledgerByBranch, ledgerWhere, loadLedgerRows, sumLedger } from '../../finance/utils/revenue-ledger';
 import { STAFF_ROLE_NAMES } from '../../staff/dto/staff.dto';
 import type {
   ActiveVsInactiveRow,
@@ -124,32 +125,25 @@ export class ReportsService {
     const limit = filters.limit ?? 20;
     const { dateFrom: from, dateTo: to } = filters;
 
-    const where = {
-      tenantId: this.tenantId,
-      branchId,
-      status: 'SUCCESS' as const,
-      ...(from || to ? { paymentDate: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}),
-    };
-
-    const [rows, total, sum] = await Promise.all([
-      this.db.memberPayment.findMany({
-        where,
-        include: { branch: { select: { name: true } } },
-        orderBy: { paymentDate: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.db.memberPayment.count({ where }),
-      this.db.memberPayment.aggregate({ where, _sum: { finalAmount: true } }),
-    ]);
-
-    const items = rows.map((p) => ({
-      date: p.paymentDate.toISOString().slice(0, 10),
-      branch: p.branch.name,
-      method: p.method,
-      amount: p.finalAmount.toString(),
+    // The income ledger, net of refunds — the same revenue the dashboard, Income page and Reports overview show
+    // (finance/utils/revenue-ledger.ts). Gym-wide (no-branch) income is included in every branch view.
+    const rows = await loadLedgerRows(this.db, {
+      AND: [
+        { tenantId: this.tenantId, deletedAt: null },
+        ...(from || to ? [{ incomeDate: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } }] : []),
+        ledgerBranchWhere(branchId),
+      ],
+    });
+    const totals = sumLedger(rows);
+    const items = rows.slice((page - 1) * limit, page * limit).map((r) => ({
+      date: r.date,
+      branch: r.branchName ?? 'Gym-wide',
+      method: r.method ?? r.category,
+      amount: r.net.toFixed(2),
+      gross: r.gross.toFixed(2),
+      refunded: r.refunded.toFixed(2),
     }));
-    return { ...paginate(items, total, page, limit), totalAmount: (Number(sum._sum.finalAmount) || 0).toFixed(2) };
+    return { ...paginate(items, rows.length, page, limit), totalAmount: totals.net.toFixed(2) };
   }
 
   async expenseReport(userId: string, filters: ReportFilters): Promise<Paginated<ExpenseReportRow> & { totalAmount: string }> {
@@ -158,10 +152,11 @@ export class ReportsService {
     const limit = filters.limit ?? 20;
     const { dateFrom: from, dateTo: to } = filters;
 
+    // Gym-wide (no-branch) expenses count in every branch view, like gym-wide income (finance/utils/revenue-ledger.ts).
     const where = {
       tenantId: this.tenantId,
       deletedAt: null,
-      branchId,
+      ...expenseBranchWhere(branchId),
       ...(from || to ? { expenseDate: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}),
     };
 
@@ -378,11 +373,7 @@ export class ReportsService {
         where: { tenantId: this.tenantId, deletedAt: null, branchId: { in: branchIds }, status: 'ACTIVE' },
         _count: { _all: true },
       }),
-      this.db.income.groupBy({
-        by: ['branchId'],
-        where: { tenantId: this.tenantId, deletedAt: null, branchId: { in: branchIds }, incomeDate: { gte: monthStart, lte: todayEnd } },
-        _sum: { amount: true },
-      }),
+      loadLedgerRows(this.db, ledgerWhere(this.tenantId, `${todayIso.slice(0, 7)}-01`, todayIso, { in: branchIds })),
       this.db.attendance.groupBy({
         by: ['branchId'],
         where: { tenantId: this.tenantId, deletedAt: null, branchId: { in: branchIds }, attendanceDate: { gte: monthStart, lte: todayEnd } },
@@ -397,7 +388,7 @@ export class ReportsService {
 
     const totalMap = new Map(totalMembers.map((r) => [r.branchId, r._count._all]));
     const activeMap = new Map(activeMembers.map((r) => [r.branchId, r._count._all]));
-    const revenueMap = new Map(revenue.map((r) => [r.branchId, Number(r._sum.amount) || 0]));
+    const revenueMap = ledgerByBranch(revenue);
     const attendanceMap = new Map(attendance.map((r) => [r.branchId, r._count._all]));
     const staffMap = new Map(staffCounts.map((r) => [r.branchId, r._count._all]));
 

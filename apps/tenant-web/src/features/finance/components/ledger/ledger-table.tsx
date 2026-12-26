@@ -39,7 +39,7 @@ export function DeleteRowMenu({ label, onDelete }: { label: string; onDelete: ()
   );
 }
 
-interface Props<T extends { id: string; amount: string }> {
+interface Props<T extends { id: string; amount: string; refundedAmount?: string }> {
   title: string;
   columns: DataTableColumn<T>[];
   data: LedgerListResponse<T> | undefined;
@@ -53,10 +53,12 @@ interface Props<T extends { id: string; amount: string }> {
 }
 
 /** Table inside a card: header with result count + filtered total, footer with page total + pagination. */
-export function LedgerTable<T extends { id: string; amount: string }>({ title, columns, data, loading, error, onRetry, page, onPage, pageSize, emptyMessage }: Props<T>) {
+export function LedgerTable<T extends { id: string; amount: string; refundedAmount?: string }>({ title, columns, data, loading, error, onRetry, page, onPage, pageSize, emptyMessage }: Props<T>) {
   const sym = useCurrencySymbol();
   const items = data?.items ?? [];
-  const pageTotal = items.reduce((s, r) => s + num(r.amount), 0);
+  // Income rows count net of refunds (same as the API's summary.total); expense rows carry no refundedAmount.
+  const pageTotal = items.reduce((s, r) => s + num(r.amount) - num(r.refundedAmount ?? '0'), 0);
+  const refunds = num(data?.summary?.refunds ?? '0');
   return (
     <section className="overflow-hidden rounded-[20px] border bg-card shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-[18px]">
@@ -66,6 +68,7 @@ export function LedgerTable<T extends { id: string; amount: string }>({ title, c
             <span className="text-sm font-semibold text-muted-foreground">
               · {data.total} result{data.total === 1 ? '' : 's'}
               {data.summary ? ` · ${formatMoney(sym, data.summary.total)} total · ${formatMoney(sym, data.summary.average)} avg` : ''}
+              {data.summary && refunds > 0 ? ` · ${formatMoney(sym, data.summary.gross ?? '0')} received − ${formatMoney(sym, data.summary.refunds ?? '0')} refunded` : ''}
             </span>
           ) : null}
         </h2>

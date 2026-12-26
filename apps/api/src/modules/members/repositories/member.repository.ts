@@ -220,8 +220,19 @@ export class MemberRepository {
     await this.db.member.update({ where: { id }, data: { status } });
   }
 
-  async softDelete(id: string): Promise<void> {
-    await this.db.member.update({ where: { id }, data: { deletedAt: new Date(), status: 'INACTIVE' } });
+  /**
+   * Deletes the member and cancels their open invoices in ONE transaction, so a deleted member never leaves money "owed" on
+   * the books. Paid and cancelled invoices stay as history. Raw SQL so both updates share the transaction and the RLS variable.
+   * Returns how many invoices were cancelled.
+   */
+  async softDelete(tenantId: string, id: string): Promise<number> {
+    const [, , cancelled] = await this.db.$transaction([
+      this.db.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`,
+      this.db.$executeRaw`UPDATE members SET deleted_at = now(), status = 'INACTIVE'::member_status, updated_at = now() WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid`,
+      this.db.$executeRaw`UPDATE member_invoices SET status = 'CANCELLED'::member_invoice_status, updated_at = now()
+        WHERE tenant_id = ${tenantId}::uuid AND member_id = ${id}::uuid AND status IN ('UNPAID', 'PARTIALLY_PAID', 'OVERDUE')`,
+    ]);
+    return Number(cancelled);
   }
 
   async restore(id: string): Promise<void> {

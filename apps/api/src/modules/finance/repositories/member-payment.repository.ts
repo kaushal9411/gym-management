@@ -319,15 +319,13 @@ export class MemberPaymentRepository {
     return this.db.memberPayment.findFirst({ where: { tenantId, paymentNumber } });
   }
 
-  /** Count-based sequence — a collision just retries with the next number, same pattern as every other auto-numbered entity. */
+  /** One more than the highest PAY number used (counting rows reused numbers after a delete). A same-moment collision is retried by `create`. */
   async nextPaymentNumber(tenantId: string): Promise<string> {
-    const count = await this.db.memberPayment.count({ where: { tenantId } });
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const candidate = `PAY-${String(count + 1 + attempt).padStart(4, '0')}`;
-      const existing = await this.findByPaymentNumber(tenantId, candidate);
-      if (!existing) return candidate;
-    }
-    return `PAY-${Date.now()}`;
+    const [row] = await this.rawScoped<{ max: number | null }>(
+      tenantId,
+      Prisma.sql`SELECT MAX(CAST(SUBSTRING(payment_number FROM '^PAY-([0-9]{1,9})$') AS BIGINT))::float8 AS max FROM member_payments WHERE tenant_id = ${tenantId}::uuid`,
+    );
+    return `PAY-${String(Number(row?.max ?? 0) + 1).padStart(4, '0')}`;
   }
 
   async createRefund(data: Prisma.MemberPaymentRefundUncheckedCreateInput): Promise<void> {

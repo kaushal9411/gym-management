@@ -13,7 +13,7 @@ import { HrAttendanceRepository } from '../repositories/hr-attendance.repository
 import { HrEmployeeRepository, type EmployeeRow } from '../repositories/hr-employee.repository';
 import { HrPayrollRepository, type PayslipRow, type RunRow } from '../repositories/hr-payroll.repository';
 import { currentMonth, fromDateCol, monthEnd, monthLabel, monthStart, round2, toDateCol } from '../utils/hr-dates.util';
-import { computePayslip, totalsFrom, type PayrollAttendanceRow, type PayrollFigures, type PayrollSalaryType } from '../utils/payroll.util';
+import { computePayslip, maxAdvanceRecovery, totalsFrom, type PayrollAttendanceRow, type PayrollFigures, type PayrollSalaryType } from '../utils/payroll.util';
 
 import { HrAccess } from './hr-access.service';
 import { HrAudit } from './hr-audit.service';
@@ -234,8 +234,7 @@ export class HrPayrollService {
     const extraAllowances = round2(manual.filter((l) => l.type === 'ALLOWANCE').reduce((a, l) => a + l.amount, 0));
     const extraDeductions = round2(manual.filter((l) => l.type === 'DEDUCTION').reduce((a, l) => a + l.amount, 0));
     const bonus = round2(input.bonus ?? Number(p.bonus));
-    const advanceRecovery = round2(input.advanceRecovery ?? Number(p.advanceRecovery));
-    const totals = totalsFrom({
+    const beforeAdvance = {
       monthlyGross: Number(p.monthlyGross),
       attendanceDeduction: Number(p.attendanceDeduction),
       overtimePay: Number(p.overtimePay),
@@ -244,8 +243,15 @@ export class HrPayrollService {
       fixedDeductions: Number(p.fixedDeductions),
       extraDeductions,
       latePenalty: Number(p.latePenalty),
-      advanceRecovery,
-    });
+    };
+    // Advance recovery can't take more than the pay left after every other deduction:
+    // a typed amount above that is rejected; a kept one is lowered to fit (e.g. after a new deduction line).
+    const advanceCap = maxAdvanceRecovery(beforeAdvance);
+    if (input.advanceRecovery !== undefined && round2(input.advanceRecovery) > advanceCap) {
+      throw new ValidationError(`Advance recovery can't be more than ${advanceCap.toFixed(2)}.`, { fields: [{ field: 'advanceRecovery', message: `Can't be more than ${advanceCap.toFixed(2)} — the pay left after the other deductions.` }] });
+    }
+    const advanceRecovery = Math.min(round2(input.advanceRecovery ?? Number(p.advanceRecovery)), advanceCap);
+    const totals = totalsFrom({ ...beforeAdvance, advanceRecovery });
     const updated = await this.repo.updatePayslip(id, { bonus, advanceRecovery, extraAllowances, extraDeductions, lines: [...structure, ...manual] as unknown as Prisma.InputJsonValue, ...totals });
     await this.refreshTotals(p.runId);
     await this.audit.record(actor, 'hr.payslip_updated', 'hr_payslip', id, { month: p.month, userId: p.userId, remark: input.remark ?? null, before: { bonus: Number(p.bonus), advanceRecovery: Number(p.advanceRecovery), netPay: Number(p.netPay) }, after: { bonus, advanceRecovery, netPay: totals.netPay } });

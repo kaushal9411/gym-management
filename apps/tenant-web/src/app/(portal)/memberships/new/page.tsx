@@ -12,6 +12,7 @@ import { LoadingButton } from '@/components/ui/loading-button';
 import { PanelCard } from '@/features/members/components/detail/detail-ui';
 import { DEFAULT_PLAN_FORM_STATE, PlanFormFields, type PlanFormState } from '@/features/members/components/plan-form-fields';
 import { toMemberError, useCreateMembershipPlan } from '@/features/members/hooks/use-members';
+import { formatPlanDuration } from '@/features/members/utils/plan-duration';
 import { useCurrencySymbol } from '@/lib/currency';
 
 function toNumberOrUndefined(value: string): number | undefined {
@@ -133,7 +134,7 @@ export default function NewMembershipPlanPage() {
             </div>
             <h3 className="min-h-[26px] truncate text-xl font-extrabold">{form.name || 'New plan'}</h3>
             <p className="min-h-[19px] truncate text-[12.5px] text-white/85">
-              {previewPrice !== null ? `${currencySymbol}${previewPrice.toFixed(2)} / ${form.durationValue || '—'} ${form.durationType.toLowerCase()}` : 'Start typing a name and price'}
+              {previewPrice !== null ? `${currencySymbol}${previewPrice.toFixed(2)} / ${Number(form.durationValue) > 0 ? formatPlanDuration(Number(form.durationValue), form.durationType) : `— ${form.durationType.toLowerCase()}`}` : 'Start typing a name and price'}
             </p>
           </div>
 

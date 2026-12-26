@@ -14,6 +14,7 @@ import { useAssignablePlans } from '../hooks/use-members';
 import type { MembershipPlan } from '../types';
 import { computePlanPrice } from '../utils/plan-pricing';
 import { type Accent, accentVar, formatMoney, tint } from './detail/detail-ui';
+import { formatPlanDuration } from '../utils/plan-duration';
 
 export interface MemberProgramFormState {
   planId: string;
@@ -147,7 +148,7 @@ export function MemberProgramFields({ value, onChange, disabled, optional }: Mem
           {selectedPlan ? (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">Duration</dt>
-              <dd>{selectedPlan.durationValue} {selectedPlan.durationType.toLowerCase()}</dd>
+              <dd>{formatPlanDuration(selectedPlan.durationValue, selectedPlan.durationType)}</dd>
               <dt className="text-muted-foreground">Price</dt>
               <dd>{currencySymbol}{Number(selectedPlan.price).toFixed(2)}</dd>
               {Number(selectedPlan.discountPercentage) > 0 ? (

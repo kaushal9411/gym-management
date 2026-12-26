@@ -98,6 +98,16 @@ export interface TotalsInput {
   advanceRecovery: number;
 }
 
+/**
+ * The most advance recovery a payslip can take: the pay left after every
+ * other deduction. Recovering more would only show a recovery that never
+ * happened (net is floored at 0), so it is capped here / rejected on edit.
+ */
+export function maxAdvanceRecovery(t: Omit<TotalsInput, 'advanceRecovery'>): number {
+  const grossEarnings = round2(t.monthlyGross - t.attendanceDeduction + t.overtimePay + t.extraAllowances + t.bonus);
+  return Math.max(0, round2(grossEarnings - t.fixedDeductions - t.extraDeductions - t.latePenalty));
+}
+
 /** Gross / total deductions / net from already-computed components (also used when only manual lines change). */
 export function totalsFrom(t: TotalsInput): { grossEarnings: number; totalDeductions: number; netPay: number } {
   const grossEarnings = round2(t.monthlyGross - t.attendanceDeduction + t.overtimePay + t.extraAllowances + t.bonus);
@@ -215,17 +225,12 @@ export function computePayslip(input: PayrollInput): PayrollFigures {
 
   const extraAllowances = round2(input.manualAllowances);
   const extraDeductions = round2(input.manualDeductions);
-  const totals = totalsFrom({
-    monthlyGross,
-    attendanceDeduction,
-    overtimePay,
-    extraAllowances,
-    bonus: input.bonus,
-    fixedDeductions,
-    extraDeductions,
-    latePenalty,
-    advanceRecovery: input.advanceRecovery,
-  });
+  const beforeAdvance = { monthlyGross, attendanceDeduction, overtimePay, extraAllowances, bonus: input.bonus, fixedDeductions, extraDeductions, latePenalty };
+  // A recovery carried from an earlier calculation can't exceed this month's pay left after other deductions.
+  const advanceCap = maxAdvanceRecovery(beforeAdvance);
+  const advanceRecovery = Math.min(round2(input.advanceRecovery), advanceCap);
+  if (advanceRecovery < round2(input.advanceRecovery)) notes.push(`Advance recovery lowered from ${round2(input.advanceRecovery)} to ${advanceRecovery} — the pay left after other deductions.`);
+  const totals = totalsFrom({ ...beforeAdvance, advanceRecovery });
 
   return {
     workingDays,
@@ -252,7 +257,7 @@ export function computePayslip(input: PayrollInput): PayrollFigures {
     fixedDeductions,
     extraDeductions,
     latePenalty,
-    advanceRecovery: round2(input.advanceRecovery),
+    advanceRecovery,
     totalDeductions: totals.totalDeductions,
     netPay: totals.netPay,
     notes,

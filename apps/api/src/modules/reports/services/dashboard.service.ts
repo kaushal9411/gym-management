@@ -1,4 +1,5 @@
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
+import { expenseTotal, revenueTotals } from '../../finance/utils/revenue-ledger';
 import { STAFF_ROLE_NAMES } from '../../staff/dto/staff.dto';
 import type { DashboardSummaryDto, KpiMetricsDto, RecentActivityDto } from '../dto/reports.dto';
 import { resolveBranchScope } from '../utils/branch-scope.util';
@@ -25,12 +26,12 @@ export class DashboardService {
   async getKpis(userId: string, requestedBranchId?: string, enabledModules?: readonly string[]): Promise<KpiMetricsDto> {
     const branchId = await resolveBranchScope(this.tenantId, userId, requestedBranchId);
     const on = (key: string): boolean => !enabledModules || enabledModules.includes(key);
-    const NO_SUM = { _sum: { amount: null } };
+    const NO_SUM: { _sum: { amount: number | null } } = { _sum: { amount: null } };
 
     const todayIso = todayStr();
     const today = new Date(`${todayIso}T00:00:00.000Z`);
-    const todayEnd = new Date(`${todayIso}T23:59:59.999Z`);
-    const monthStart = new Date(`${todayIso.slice(0, 7)}-01T00:00:00.000Z`);
+    const monthStartIso = `${todayIso.slice(0, 7)}-01`;
+    const monthStart = new Date(`${monthStartIso}T00:00:00.000Z`);
     const expiringWindowEnd = new Date(`${addDaysStr(todayIso, 30)}T23:59:59.999Z`);
 
     const [
@@ -55,8 +56,9 @@ export class DashboardService {
         where: { tenantId: this.tenantId, status: 'ACTIVE', endDate: { gte: today, lte: expiringWindowEnd }, member: { branchId } },
       }),
       on('attendance') ? this.db.attendance.count({ where: { tenantId: this.tenantId, deletedAt: null, branchId, attendanceDate: today } }) : Promise.resolve(0),
-      on('income') ? this.db.income.aggregate({ where: { tenantId: this.tenantId, deletedAt: null, branchId, incomeDate: { gte: monthStart, lte: todayEnd } }, _sum: { amount: true } }) : Promise.resolve(NO_SUM),
-      on('expenses') ? this.db.expense.aggregate({ where: { tenantId: this.tenantId, deletedAt: null, branchId, expenseDate: { gte: monthStart, lte: todayEnd } }, _sum: { amount: true } }) : Promise.resolve(NO_SUM),
+      // Net of refunds, gym-wide rows included — the shared revenue definition (finance/utils/revenue-ledger.ts).
+      on('income') ? revenueTotals(this.db, this.tenantId, monthStartIso, todayIso, branchId).then((t) => ({ _sum: { amount: t.net } })) : Promise.resolve(NO_SUM),
+      on('expenses') ? expenseTotal(this.db, this.tenantId, monthStartIso, todayIso, branchId).then((n) => ({ _sum: { amount: n } })) : Promise.resolve(NO_SUM),
       on('payments')
         ? this.db.memberInvoice.aggregate({
             where: { tenantId: this.tenantId, branchId, status: { in: ['UNPAID', 'PARTIALLY_PAID', 'OVERDUE'] } },

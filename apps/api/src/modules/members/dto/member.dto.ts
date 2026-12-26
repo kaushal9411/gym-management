@@ -319,6 +319,8 @@ export interface AssignMembershipInput {
   startDate?: string;
   autoRenew?: boolean;
   targetWeight?: number;
+  /** One-off staff discount on this membership's total. */
+  discount?: number;
 }
 
 export interface RenewMembershipInput {

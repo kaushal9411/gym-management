@@ -4,6 +4,7 @@ import type { TenantScopedPrisma } from '../../../infrastructure/database/tenant
 import type { ListExpensesQuery } from '../dto/finance.dto';
 import type { LedgerRaw } from '../utils/ledger-analytics.util';
 import type { DateRange } from '../utils/payments-analytics.util';
+import { expenseBranchWhere } from '../utils/revenue-ledger';
 
 const dayStr = (d: Date): string => d.toISOString().slice(0, 10);
 
@@ -14,20 +15,25 @@ const INCLUDE = {
 
 export type ExpenseRow = Prisma.ExpenseGetPayload<{ include: typeof INCLUDE }>;
 
-/** `branchId` is nullable on Expense (tenant-wide entries) — a branch-restricted actor can still see those, just not another branch's. */
+/**
+ * `branchId` is nullable on Expense: a row without one is gym-wide and counts in every branch view
+ * (same rule as income, see utils/revenue-ledger.ts). A branch-restricted actor never sees another branch's rows.
+ */
 function buildWhere(tenantId: string, query: Partial<ListExpensesQuery>, restrictToBranchIds?: string[]): Prisma.ExpenseWhereInput {
   const where: Prisma.ExpenseWhereInput = { tenantId };
+  const and: Prisma.ExpenseWhereInput[] = [];
   if (!query.includeDeleted) where.deletedAt = null;
   if (query.category) where.category = query.category;
   if (restrictToBranchIds) {
     if (query.branchId) {
-      where.branchId = restrictToBranchIds.includes(query.branchId) ? query.branchId : { in: [] };
+      and.push(restrictToBranchIds.includes(query.branchId) ? expenseBranchWhere(query.branchId) : { branchId: { in: [] } });
     } else {
-      where.OR = [{ branchId: null }, { branchId: { in: restrictToBranchIds } }];
+      and.push(expenseBranchWhere({ in: restrictToBranchIds }));
     }
   } else if (query.branchId) {
-    where.branchId = query.branchId;
+    and.push(expenseBranchWhere(query.branchId));
   }
+  if (and.length) where.AND = and;
   if (query.dateFrom || query.dateTo) {
     where.expenseDate = {};
     if (query.dateFrom) where.expenseDate.gte = new Date(query.dateFrom);
@@ -177,7 +183,7 @@ export class ExpenseRepository {
 
   async sumForDateRange(tenantId: string, from: Date, to: Date, branchId?: string): Promise<number> {
     const result = await this.db.expense.aggregate({
-      where: { tenantId, branchId, deletedAt: null, expenseDate: { gte: from, lte: to } },
+      where: { AND: [{ tenantId, deletedAt: null, expenseDate: { gte: from, lte: to } }, expenseBranchWhere(branchId)] },
       _sum: { amount: true },
     });
     return Number(result._sum.amount ?? 0);
@@ -185,7 +191,7 @@ export class ExpenseRepository {
 
   async dailyTotalsForRange(tenantId: string, from: Date, to: Date, branchId?: string): Promise<Array<{ date: Date; total: number }>> {
     const rows = await this.db.expense.findMany({
-      where: { tenantId, branchId, deletedAt: null, expenseDate: { gte: from, lte: to } },
+      where: { AND: [{ tenantId, deletedAt: null, expenseDate: { gte: from, lte: to } }, expenseBranchWhere(branchId)] },
       select: { expenseDate: true, amount: true },
     });
     const byDate = new Map<string, number>();

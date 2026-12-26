@@ -221,6 +221,20 @@ export class MemberInvoiceRepository {
     data: Omit<Prisma.MemberInvoiceUncheckedCreateInput, 'items'>,
     items: InvoiceItemInput[],
   ): Promise<MemberInvoiceDetailRow> {
+    // The number is picked before the insert, so two invoices at the same moment can pick the same one — the loser takes the next.
+    let invoiceNumber = data.invoiceNumber;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.insert({ ...data, invoiceNumber }, items);
+      } catch (error) {
+        const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (!taken || attempt >= 4) throw error;
+        invoiceNumber = await this.nextInvoiceNumber(data.tenantId, data.invoiceNumber.replace(/-[0-9]+$/, ''));
+      }
+    }
+  }
+
+  private async insert(data: Omit<Prisma.MemberInvoiceUncheckedCreateInput, 'items'>, items: InvoiceItemInput[]): Promise<MemberInvoiceDetailRow> {
     let sortOrder = 0;
     const invoice = await this.db.memberInvoice.create({
       data: {
@@ -282,14 +296,17 @@ export class MemberInvoiceRepository {
     return this.db.memberInvoice.findFirst({ where: { tenantId, invoiceNumber } });
   }
 
-  /** Count-based sequence — a collision just retries with the next number, same pattern as every other auto-numbered entity. */
+  /**
+   * One more than the highest number already used with this prefix. Counting rows instead reused numbers after a delete, so
+   * INV-0009 came after INV-0021. Two invoices made at the same moment can still pick the same number — `create` retries.
+   * Only suffixes of up to 9 digits count, so an old timestamp-style fallback number can't push the sequence into the billions.
+   */
   async nextInvoiceNumber(tenantId: string, prefix: string): Promise<string> {
-    const count = await this.db.memberInvoice.count({ where: { tenantId } });
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const candidate = `${prefix}-${String(count + 1 + attempt).padStart(4, '0')}`;
-      const existing = await this.findByInvoiceNumber(tenantId, candidate);
-      if (!existing) return candidate;
-    }
-    return `${prefix}-${Date.now()}`;
+    const pattern = `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-([0-9]{1,9})$`;
+    const [row] = await this.rawScoped<{ max: number | null }>(
+      tenantId,
+      Prisma.sql`SELECT MAX(CAST(SUBSTRING(invoice_number FROM ${pattern}) AS BIGINT))::float8 AS max FROM member_invoices WHERE tenant_id = ${tenantId}::uuid`,
+    );
+    return `${prefix}-${String(Number(row?.max ?? 0) + 1).padStart(4, '0')}`;
   }
 }

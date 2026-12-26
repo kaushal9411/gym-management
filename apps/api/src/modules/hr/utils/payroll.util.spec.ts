@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { computePayslip, totalsFrom, type PayrollAttendanceRow, type PayrollInput } from './payroll.util';
+import { computePayslip, maxAdvanceRecovery, totalsFrom, type PayrollAttendanceRow, type PayrollInput } from './payroll.util';
 
 const policy = { standardDayHours: 8, latePenaltyEnabled: false, latePenaltyLatesPerUnit: 3, latePenaltyDays: 0.5, overtimeEnabled: false, overtimeMultiplier: 1.5 };
 
@@ -160,3 +160,28 @@ describe('totalsFrom', () => {
     expect(totalsFrom({ monthlyGross: 1000, attendanceDeduction: 0, overtimePay: 0, extraAllowances: 0, bonus: 0, fixedDeductions: 400, extraDeductions: 700, latePenalty: 0, advanceRecovery: 0 }).netPay).toBe(0);
   });
 });
+
+describe('advance recovery cap', () => {
+  const t = { monthlyGross: 30000, attendanceDeduction: 0, overtimePay: 0, extraAllowances: 0, bonus: 0, fixedDeductions: 1800, extraDeductions: 200, latePenalty: 0 };
+
+  it('is the pay left after every other deduction', () => {
+    expect(maxAdvanceRecovery(t)).toBe(28000);
+    expect(maxAdvanceRecovery({ ...t, fixedDeductions: 40000 })).toBe(0);
+  });
+
+  it('lowers a carried-over recovery that no longer fits and says so', () => {
+    const p = computePayslip(base({ advanceRecovery: 999999 }));
+    expect(p.advanceRecovery).toBeLessThan(999999);
+    expect(p.netPay).toBe(0);
+    expect(round(p.grossEarnings - p.totalDeductions)).toBe(0);
+    expect(p.notes.some((n) => n.startsWith('Advance recovery lowered'))).toBe(true);
+  });
+
+  it('keeps a recovery that fits untouched', () => {
+    const p = computePayslip(base({ advanceRecovery: 1000 }));
+    expect(p.advanceRecovery).toBe(1000);
+    expect(p.notes.some((n) => n.startsWith('Advance recovery lowered'))).toBe(false);
+  });
+});
+
+const round = (n: number): number => Math.round(n * 100) / 100;

@@ -227,12 +227,14 @@ apiClient.interceptors.response.use(
       !isRefreshCall
     ) {
       const { refreshAccessToken } = await import('./refresh-coordinator');
-      const refreshed = await refreshAccessToken();
-      if (refreshed) {
+      const outcome = await refreshAccessToken();
+      if (outcome.status === 'ok') {
         retriable._retried = true;
-        retriable.headers.set('Authorization', `Bearer ${refreshed.accessToken}`);
+        retriable.headers.set('Authorization', `Bearer ${outcome.tokens.accessToken}`);
         return apiClient(retriable);
       }
+      // No real answer (offline, 429, 5xx): keep the session, this request just fails; the next one tries again.
+      if (outcome.status === 'unavailable') return Promise.reject(authError);
       getActiveStore()?.dispatch(signedOut());
       if (typeof window !== 'undefined') window.location.assign(AUTH_ROUTES.sessionExpired);
       return Promise.reject(authError);

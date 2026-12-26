@@ -20,7 +20,7 @@ import { useLedgerControls } from '@/features/finance/components/ledger/use-ledg
 import { CategoryBadge, INCOME_CATEGORY_META } from '@/features/finance/components/finance-badges';
 import { HeroButton, PaymentsHero } from '@/features/finance/components/payments/payments-hero';
 import { periodNoun } from '@/features/finance/components/payments/payments-period';
-import { fmtDate } from '@/features/finance/components/payments/payments-ui';
+import { fmtDate, num } from '@/features/finance/components/payments/payments-ui';
 import { PeriodBar } from '@/features/finance/components/payments/period-bar';
 import { toFinanceError, useDeleteIncome, useIncomeAnalytics, useIncomeList } from '@/features/finance/hooks/use-finance';
 import { financeService } from '@/features/finance/services/finance.service';
@@ -76,7 +76,19 @@ export default function IncomePage() {
   const sortProps = { sortBy: c.sortBy, sortDir: c.sortDir, onSort: c.toggleSort };
   const columns: DataTableColumn<Income>[] = [
     { key: 'category', header: 'Category', render: (i) => <CategoryBadge category={i.category} meta={INCOME_CATEGORY_META} /> },
-    { key: 'amount', header: <SortHeader label="Amount" column="amount" right {...sortProps} />, className: 'text-right', render: (i) => <span className="font-extrabold tabular-nums">{formatMoney(sym, i.amount)}</span> },
+    { key: 'amount', header: <SortHeader label="Amount" column="amount" right {...sortProps} />, className: 'text-right', render: (i) =>
+        num(i.refundedAmount ?? '0') > 0 ? (
+          // Partly/fully refunded payment: what counts is what the gym kept.
+          <span className="inline-flex flex-col items-end leading-tight">
+            <span className="font-extrabold tabular-nums">{formatMoney(sym, (num(i.amount) - num(i.refundedAmount ?? '0')).toFixed(2))}</span>
+            <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+              {formatMoney(sym, i.amount)} − {formatMoney(sym, i.refundedAmount ?? '0')} refunded
+            </span>
+          </span>
+        ) : (
+          <span className="font-extrabold tabular-nums">{formatMoney(sym, i.amount)}</span>
+        ),
+    },
     { key: 'date', header: <SortHeader label="Date" column="date" {...sortProps} />, render: (i) => <span className="whitespace-nowrap">{fmtDate(i.incomeDate, { day: 'numeric', month: 'short', year: 'numeric' })}</span> },
     { key: 'branch', header: 'Branch', render: (i) => i.branch?.name ?? <span className="text-muted-foreground">—</span> },
     { key: 'description', header: 'Description', render: (i) => <span className="block max-w-[280px] truncate" title={i.description ?? undefined}>{i.description ?? '—'}</span> },

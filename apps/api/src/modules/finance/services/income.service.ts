@@ -7,7 +7,7 @@ import { AuditLogRepository } from '../../authentication/repositories/audit-log.
 import type { IamActor } from '../../authentication/utils/actor.util';
 import type { CreateIncomeInput, IncomeDto, ListIncomeQuery, UpdateIncomeInput, LedgerAnalyticsDto, LedgerSummaryDto } from '../dto/finance.dto';
 import { ExpenseRepository } from '../repositories/expense.repository';
-import { IncomeRepository, type IncomeRow } from '../repositories/income.repository';
+import { IncomeRepository, incomeRowRefunded, type IncomeRow } from '../repositories/income.repository';
 import { assembleLedgerAnalytics } from '../utils/ledger-analytics.util';
 import { resolveRanges } from '../utils/payments-analytics.util';
 
@@ -20,6 +20,7 @@ function toDto(row: IncomeRow): IncomeDto {
     branch: row.branch ? { id: row.branch.id, name: row.branch.name } : null,
     description: row.description,
     sourcePaymentId: row.sourcePaymentId,
+    refundedAmount: incomeRowRefunded(row).toFixed(2),
     recordedBy: row.recordedByUser ? { id: row.recordedByUser.id, name: row.recordedByUser.name } : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -50,9 +51,11 @@ export class IncomeService {
       this.income.summary(this.tenantId, query, restrictToBranchIds),
     ]);
     const summary: LedgerSummaryDto = {
-      total: agg.total.toFixed(2),
+      total: agg.net.toFixed(2),
       count: agg.count,
-      average: (agg.count > 0 ? agg.total / agg.count : 0).toFixed(2),
+      average: (agg.count > 0 ? agg.net / agg.count : 0).toFixed(2),
+      gross: agg.gross.toFixed(2),
+      refunds: agg.refunds.toFixed(2),
     };
     return {
       items: items.map(toDto),
@@ -133,9 +136,9 @@ export class IncomeService {
       },
       restrictToBranchIds,
     );
-    const header = 'Date,Category,Amount,Branch,Description';
+    const header = 'Date,Category,Amount,Refunded,Net,Branch,Description';
     const rows = items.map((row) =>
-      [row.incomeDate.toISOString().slice(0, 10), row.category, row.amount.toString(), row.branch?.name ?? '', row.description ?? ''].map((v) => escapeCsv(String(v))).join(','),
+      [row.incomeDate.toISOString().slice(0, 10), row.category, row.amount.toString(), incomeRowRefunded(row).toFixed(2), (Number(row.amount) - incomeRowRefunded(row)).toFixed(2), row.branch?.name ?? '', row.description ?? ''].map((v) => escapeCsv(String(v))).join(','),
     );
     return [header, ...rows].join('\n');
   }
@@ -160,6 +163,8 @@ export class IncomeService {
       { header: 'Date', key: 'date', width: 14 },
       { header: 'Category', key: 'category', width: 20 },
       { header: 'Amount', key: 'amount', width: 14 },
+      { header: 'Refunded', key: 'refunded', width: 14 },
+      { header: 'Net', key: 'net', width: 14 },
       { header: 'Branch', key: 'branch', width: 20 },
       { header: 'Description', key: 'description', width: 40 },
     ];
@@ -169,6 +174,8 @@ export class IncomeService {
         date: row.incomeDate.toISOString().slice(0, 10),
         category: row.category,
         amount: Number(row.amount),
+        refunded: incomeRowRefunded(row),
+        net: Math.round((Number(row.amount) - incomeRowRefunded(row)) * 100) / 100,
         branch: row.branch?.name ?? '',
         description: row.description ?? '',
       });

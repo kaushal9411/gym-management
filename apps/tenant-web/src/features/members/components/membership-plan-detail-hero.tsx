@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Building2, IdCard, Tag, Users } from 'lucide-react';
 
 import type { MembershipPlan } from '../types';
+import { formatPlanDuration } from '../utils/plan-duration';
 import { computePlanPrice } from '../utils/plan-pricing';
 
 interface MembershipPlanDetailHeroProps {
@@ -65,7 +66,7 @@ export function MembershipPlanDetailHero({ data, currencySymbol, actions }: Memb
                 </span>
               ) : null}
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 backdrop-blur">
-                {data.durationValue} {data.durationType.toLowerCase()}
+                {formatPlanDuration(data.durationValue, data.durationType)}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 backdrop-blur">
                 <Users className="size-3.5" aria-hidden /> {data.memberCount} members

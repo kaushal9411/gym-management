@@ -156,6 +156,8 @@ export const assignMembershipSchema = z.object({
   startDate: z.string().date().optional(),
   autoRenew: z.boolean().optional(),
   targetWeight: z.coerce.number().min(0).max(500).optional(),
+  /** One-off staff discount on this membership's total (Add Member wizard) — lowers what the member owes. */
+  discount: z.coerce.number().min(0).max(99999999).optional(),
 });
 
 export const logGuestVisitSchema = z.object({

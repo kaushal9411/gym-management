@@ -65,12 +65,14 @@ memberApiClient.interceptors.response.use(
     const isRefreshCall = config?.url?.includes('/member/auth/refresh');
 
     if (error.response?.status === 401 && authError.code === 'TOKEN_EXPIRED' && retriable && !retriable._retried && !isRefreshCall) {
-      const refreshed = await refreshMemberAccessToken();
-      if (refreshed) {
+      const outcome = await refreshMemberAccessToken();
+      if (outcome.status === 'ok') {
         retriable._retried = true;
-        retriable.headers.set('Authorization', `Bearer ${refreshed.accessToken}`);
+        retriable.headers.set('Authorization', `Bearer ${outcome.tokens.accessToken}`);
         return memberApiClient(retriable);
       }
+      // No real answer (offline, 429, 5xx): keep the session, this request just fails; the next one tries again.
+      if (outcome.status === 'unavailable') return Promise.reject(authError);
       getActiveStore()?.dispatch(memberSignedOut());
       if (typeof window !== 'undefined') window.location.assign(MEMBER_PORTAL_ROUTES.login);
       return Promise.reject(authError);

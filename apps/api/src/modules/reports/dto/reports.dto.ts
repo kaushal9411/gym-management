@@ -84,11 +84,17 @@ export interface AttendanceReportRow {
   method: string;
 }
 
+/** One income-ledger row (paid member payment or manual income) — see finance/utils/revenue-ledger.ts. */
 export interface RevenueReportRow {
   date: string;
+  /** Branch name, or "Gym-wide" for income recorded without a branch. */
   branch: string;
+  /** Payment method for payment rows; the income category for manual income. */
   method: string;
+  /** What the gym kept: gross − refunded. This is what the totals add up. */
   amount: string;
+  gross: string;
+  refunded: string;
 }
 
 export interface ExpenseReportRow {

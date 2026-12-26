@@ -1,4 +1,5 @@
 import { NotFoundError, ValidationError } from '../../../core/errors/app-error';
+import { businessDay } from '../../../core/utils/business-time';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { loadEmailBranding } from '../../../infrastructure/mail/branding';
 import { formatDate, formatMoney } from '../../../infrastructure/mail/templates/base-layout';
@@ -118,7 +119,8 @@ export class MemberInvoiceService {
     const invoice = await this.createInvoiceRow({
       memberId: input.memberId,
       branchId,
-      invoiceDate: input.invoiceDate ? new Date(input.invoiceDate) : new Date(),
+      // Today in India when no date is given — the UTC date is still yesterday until 05:30 IST.
+      invoiceDate: input.invoiceDate ? new Date(input.invoiceDate) : businessDay(),
       dueDate: input.dueDate ? new Date(input.dueDate) : undefined,
       items: input.items,
       taxAmount: input.taxAmount ?? 0,
@@ -168,7 +170,7 @@ export class MemberInvoiceService {
       memberId: input.memberId,
       branchId: input.branchId,
       membershipId: input.membershipId,
-      invoiceDate: new Date(),
+      invoiceDate: businessDay(),
       items: [{ description: `Balance due — ${input.planName}`, quantity: 1, unitPrice: input.amount }],
       taxAmount: 0,
       discountAmount: 0,

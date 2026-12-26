@@ -39,7 +39,7 @@ export interface ReportCardConfig {
 export const REPORT_CARDS: ReportCardConfig[] = [
   { reportType: 'membership', label: 'Membership Report', description: 'Members with plan, status, and dates.', icon: ClipboardList, tone: 'primary' },
   { reportType: 'attendance', label: 'Attendance Report', description: 'Check-ins and check-outs over time.', icon: UserCheck, tone: 'orange' },
-  { reportType: 'revenue', label: 'Revenue Report', description: 'Successful payments over time.', icon: TrendingUp, tone: 'aqua' },
+  { reportType: 'revenue', label: 'Revenue Report', description: 'All income after refunds over time.', icon: TrendingUp, tone: 'aqua' },
   { reportType: 'expenses', label: 'Expense Report', description: 'Recorded expenses over time.', icon: Wallet, tone: 'violet' },
   { reportType: 'payments', label: 'Payment Report', description: 'Every payment, with status.', icon: CreditCard, tone: 'success' },
   { reportType: 'staff', label: 'Staff Report', description: 'Managers, trainers, and receptionists.', icon: Users, tone: 'warning' },

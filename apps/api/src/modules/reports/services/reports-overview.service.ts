@@ -4,7 +4,7 @@ import {
   getTenantScopedClient,
   type TenantScopedPrisma,
 } from '../../../infrastructure/database/tenant-scoped-client';
-import { COLLECTED_STATUSES } from '../../finance/utils/payments-analytics.util';
+import { expenseBranchWhere, ledgerByBranch, ledgerByDay, ledgerWhere, loadLedgerRows } from '../../finance/utils/revenue-ledger';
 import { resolveBranchScope } from '../utils/branch-scope.util';
 import {
   addDaysStr,
@@ -53,13 +53,11 @@ export class ReportsOverviewService {
     const t = this.tenantId;
     const span = { gte: dayStart(previousRange.from), lte: dayStart(range.to) };
     const memberBranchSql = ids ? Prisma.sql`AND branch_id = ANY(${ids}::uuid[])` : Prisma.empty;
-    const paymentBranchSql = ids ? Prisma.sql`AND p.branch_id = ANY(${ids}::uuid[])` : Prisma.empty;
-    const collected = { in: COLLECTED_STATUSES };
-    const spanEndExclusive = addDaysStr(range.to, 1);
+    const paymentBranchSql = ids ? Prisma.sql`AND p.branch_id = ANY(${ids}::uuid[])` : Prisma.empty;    const spanEndExclusive = addDaysStr(range.to, 1);
     const expiryEnd = addDaysStr(today, 30);
 
     const [
-      payDay,
+      ledgerRows,
       expDay,
       attDay,
       newMembersDay,
@@ -70,9 +68,6 @@ export class ReportsOverviewService {
       statusRows,
       planActive,
       planRevenue,
-      methods,
-      curBranchPay,
-      prevBranchPay,
       hourly,
       trainerRows,
       branchRows,
@@ -80,14 +75,12 @@ export class ReportsOverviewService {
       branchAtt,
       branchActive,
     ] = await Promise.all([
-      this.db.memberPayment.groupBy({
-        by: ['paymentDate'],
-        where: { tenantId: t, branchId: scope, status: collected, paymentDate: span },
-        _sum: { finalAmount: true },
-      }),
+      // Revenue = the income ledger net of refunds, gym-wide rows included (finance/utils/revenue-ledger.ts) —
+      // the same figure as the dashboard, Income page and Revenue report.
+      loadLedgerRows(this.db, ledgerWhere(t, previousRange.from, range.to, scope)),
       this.db.expense.groupBy({
         by: ['expenseDate'],
-        where: { tenantId: t, deletedAt: null, branchId: scope, expenseDate: span },
+        where: { AND: [{ tenantId: t, deletedAt: null, expenseDate: span }, expenseBranchWhere(scope)] },
         _sum: { amount: true },
       }),
       this.db.attendance.groupBy({
@@ -127,34 +120,16 @@ export class ReportsOverviewService {
         _count: { _all: true },
       }),
       this.rawScoped<{ plan_id: string; revenue: Prisma.Decimal }>(
-        Prisma.sql`SELECT m.plan_id AS plan_id, SUM(p.final_amount) AS revenue
+        // Net of refunds, like every other revenue figure: what each plan's payments kept.
+        Prisma.sql`SELECT m.plan_id AS plan_id,
+                SUM(p.final_amount - LEAST(p.final_amount, COALESCE(
+                  (SELECT SUM(r.amount) FROM member_payment_refunds r WHERE r.payment_id = p.id), 0))) AS revenue
             FROM member_payments p JOIN memberships m ON m.id = p.membership_id
             WHERE p.tenant_id = ${t}::uuid ${paymentBranchSql}
-              AND p.status::text IN ('SUCCESS', 'PARTIALLY_REFUNDED')
+              AND p.status::text IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED')
               AND p.payment_date BETWEEN ${range.from}::date AND ${range.to}::date
             GROUP BY m.plan_id`,
       ),
-      this.db.memberPayment.groupBy({
-        by: ['method'],
-        where: { tenantId: t, branchId: scope, status: collected, paymentDate: rangeFilter(range) },
-        _sum: { finalAmount: true },
-        _count: { _all: true },
-      }),
-      this.db.memberPayment.groupBy({
-        by: ['branchId'],
-        where: { tenantId: t, branchId: scope, status: collected, paymentDate: rangeFilter(range) },
-        _sum: { finalAmount: true },
-      }),
-      this.db.memberPayment.groupBy({
-        by: ['branchId'],
-        where: {
-          tenantId: t,
-          branchId: scope,
-          status: collected,
-          paymentDate: rangeFilter(previousRange),
-        },
-        _sum: { finalAmount: true },
-      }),
       // check_in_time is stored as UTC (timestamp without tz), so the extracted hour is the UTC hour.
       this.rawScoped<{ hour: number; cnt: bigint }>(
         Prisma.sql`SELECT EXTRACT(HOUR FROM check_in_time)::int AS hour, COUNT(*) AS cnt FROM attendance_records
@@ -219,10 +194,19 @@ export class ReportsOverviewService {
     const planName = new Map(planNames.map((p) => [p.id, p.name]));
     const trainerName = new Map(trainerNames.map((u) => [u.id, u.name]));
     const planRev = new Map(planRevenue.map((r) => [r.plan_id, Number(r.revenue)]));
-    const curPay = new Map(curBranchPay.map((r) => [r.branchId, Number(r._sum.finalAmount ?? 0)]));
-    const prevPay = new Map(
-      prevBranchPay.map((r) => [r.branchId, Number(r._sum.finalAmount ?? 0)]),
-    );
+    const inRange = (d: string, r: DateRange) => d >= r.from && d <= r.to;
+    const curLedger = ledgerRows.filter((r) => inRange(r.date, range));
+    const curPay = ledgerByBranch(curLedger);
+    const prevPay = ledgerByBranch(ledgerRows.filter((r) => inRange(r.date, previousRange)));
+    // Payment method for payment rows, income category for manual income — sums to the revenue total.
+    const sources = new Map<string, { amount: number; count: number }>();
+    for (const r of curLedger) {
+      const key = r.method ?? r.category;
+      const e = sources.get(key) ?? { amount: 0, count: 0 };
+      e.amount = Math.round((e.amount + r.net) * 100) / 100;
+      e.count += 1;
+      sources.set(key, e);
+    }
     const newBy = new Map(branchNew.map((r) => [r.branchId, r._count._all]));
     const attBy = new Map(branchAtt.map((r) => [r.branchId, r._count._all]));
     const activeBy = new Map(branchActive.map((r) => [r.branchId, r._count._all]));
@@ -231,10 +215,7 @@ export class ReportsOverviewService {
       range,
       previousRange,
       today,
-      revenueByDay: payDay.map((r) => ({
-        date: iso(r.paymentDate),
-        amount: Number(r._sum.finalAmount ?? 0),
-      })),
+      revenueByDay: [...ledgerByDay(ledgerRows).entries()].map(([date, amount]) => ({ date, amount })),
       expensesByDay: expDay.map((r) => ({
         date: iso(r.expenseDate),
         amount: Number(r._sum.amount ?? 0),
@@ -250,12 +231,8 @@ export class ReportsOverviewService {
         activeCount: p._count._all,
         revenue: planRev.get(p.planId) ?? 0,
       })),
-      methods: methods
-        .map((m) => ({
-          method: m.method,
-          amount: Number(m._sum.finalAmount ?? 0),
-          count: m._count._all,
-        }))
+      methods: [...sources.entries()]
+        .map(([method, e]) => ({ method, amount: e.amount, count: e.count }))
         .sort((a, b) => b.amount - a.amount),
       branches: branchRows.map((b) => ({
         branchId: b.id,

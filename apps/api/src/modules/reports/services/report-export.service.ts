@@ -30,7 +30,7 @@ export class ReportExportService {
       }
       case 'revenue': {
         const { items } = await this.reports.revenueReport(userId, bigLimit);
-        return { title: 'Revenue Report', columns: ['date', 'branch', 'method', 'amount'], rows: items };
+        return { title: 'Revenue Report', columns: ['date', 'branch', 'method', 'gross', 'refunded', 'amount'], rows: items };
       }
       case 'expenses': {
         const { items } = await this.reports.expenseReport(userId, bigLimit);

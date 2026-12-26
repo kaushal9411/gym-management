@@ -20,7 +20,7 @@ const c = (key: string, label: string, kind: CellKind = 'text'): ReportColumn =>
 export const REPORT_COLUMNS: Record<TabularReportType, ReportColumn[]> = {
   membership: [c('memberCode', 'Member ID', 'code'), c('name', 'Name', 'strong'), c('branch', 'Branch'), c('plan', 'Plan'), c('status', 'Status', 'status'), c('startDate', 'Start date', 'date'), c('endDate', 'End date', 'date')],
   attendance: [c('date', 'Date', 'date'), c('memberCode', 'Member ID', 'code'), c('name', 'Name', 'strong'), c('branch', 'Branch'), c('checkInTime', 'Check in', 'time'), c('checkOutTime', 'Check out', 'time'), c('method', 'Method', 'method')],
-  revenue: [c('date', 'Date', 'date'), c('branch', 'Branch'), c('method', 'Method', 'method'), c('amount', 'Amount', 'money')],
+  revenue: [c('date', 'Date', 'date'), c('branch', 'Branch'), c('method', 'Source', 'method'), c('gross', 'Received', 'money'), c('refunded', 'Refunded', 'money'), c('amount', 'Net', 'money')],
   expenses: [c('date', 'Date', 'date'), c('branch', 'Branch'), c('category', 'Category', 'method'), c('amount', 'Amount', 'money'), c('description', 'Description')],
   payments: [c('paymentNumber', 'Payment #', 'code'), c('memberCode', 'Member ID', 'code'), c('name', 'Name', 'strong'), c('branch', 'Branch'), c('finalAmount', 'Amount', 'money'), c('method', 'Method', 'method'), c('status', 'Status', 'status'), c('paymentDate', 'Date', 'date')],
   staff: [c('name', 'Name', 'strong'), c('role', 'Role', 'method'), c('branch', 'Branch'), c('status', 'Status', 'status'), c('joiningDate', 'Joined', 'date')],

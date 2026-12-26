@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { type Accent, accentVar, tint } from '@/features/members/components/detail/detail-ui';
 import type { MembershipPlan } from '../types';
+import { formatPlanDuration } from '../utils/plan-duration';
 import { computePlanPrice } from '../utils/plan-pricing';
 
 export type PlanCardAction = 'activate' | 'deactivate' | 'restore' | 'delete' | 'duplicate';
@@ -105,7 +106,7 @@ export function MembershipPlanCard({ plan: p, index, variant, currencySymbol, br
         <b className="block truncate text-[14px] font-extrabold tabular-nums">
           {currencySymbol}{finalPrice.toFixed(2)}
         </b>
-        <span className="text-[11px] text-muted-foreground">{hasAdjustment ? `Base ${currencySymbol}${basePrice.toFixed(2)}` : `/ ${p.durationValue} ${p.durationType.toLowerCase()}`}</span>
+        <span className="text-[11px] text-muted-foreground">{hasAdjustment ? `Base ${currencySymbol}${basePrice.toFixed(2)}` : `/ ${formatPlanDuration(p.durationValue, p.durationType)}`}</span>
       </div>
       <div className="min-w-0 rounded-xl border p-2" style={{ backgroundColor: tint(tone, 7), borderColor: tint(tone, 16) }}>
         <b className="block text-[14px] font-extrabold tabular-nums">{p.memberCount}</b>
@@ -140,7 +141,7 @@ export function MembershipPlanCard({ plan: p, index, variant, currencySymbol, br
           {icon}
           <div className="min-w-0">
             <Link href={`/memberships/${p.id}`} className="block truncate font-bold hover:underline">{p.name}</Link>
-            <p className="truncate text-xs text-muted-foreground">{p.durationValue} {p.durationType.toLowerCase()} · {branchAccess}</p>
+            <p className="truncate text-xs text-muted-foreground">{formatPlanDuration(p.durationValue, p.durationType)} · {branchAccess}</p>
             <span className="mt-0.5 inline-flex items-center gap-1.5 text-[11px] font-bold" style={{ color: accentVar(tone) }}>
               <i className="size-1.5 rounded-full" style={{ background: accentVar(tone) }} /> {label}
             </span>
@@ -180,7 +181,7 @@ export function MembershipPlanCard({ plan: p, index, variant, currencySymbol, br
         {tags}
         {stats}
         <div className="space-y-1 text-[12.5px] text-muted-foreground">
-          <p className="truncate">{p.durationValue} {p.durationType.toLowerCase()}</p>
+          <p className="truncate">{formatPlanDuration(p.durationValue, p.durationType)}</p>
           <p className="truncate">{p.description || 'No description'}</p>
         </div>
         {actions}

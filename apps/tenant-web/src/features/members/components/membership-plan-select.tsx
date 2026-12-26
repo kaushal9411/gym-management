@@ -1,6 +1,7 @@
 'use client';
 
 import { useAssignablePlans } from '../hooks/use-members';
+import { formatPlanDuration } from '../utils/plan-duration';
 import { useCurrencySymbol } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 
@@ -24,7 +25,7 @@ export function MembershipPlanSelect({ id, value, onChange, disabled }: Membersh
       <option value="">Select a plan…</option>
       {(plans.data ?? []).map((plan) => (
         <option key={plan.id} value={plan.id}>
-          {plan.name} ({plan.durationDays}d · {currencySymbol}{plan.price})
+          {plan.name} ({formatPlanDuration(plan.durationValue, plan.durationType)} · {currencySymbol}{plan.price})
         </option>
       ))}
     </select>

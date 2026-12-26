@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 import { newestRefreshToken, waitUntilPersisted, withCrossTabLock } from '@/lib/cross-tab-session';
+import { refreshWithRetry, type RefreshOutcome } from '@/lib/session-refresh';
 import { getActiveStore } from '@/store';
 import { getCurrentTenantSlug } from '@/features/auth/utils/tenant-detection';
 import { memberTokensRefreshed } from '../store/member-auth-slice';
@@ -17,22 +18,25 @@ interface RefreshResponseBody {
 }
 
 /** Deduplicated — two 401s at once must only rotate the refresh token once (the member-auth backend revokes the whole session family on reuse, same as the staff plane). */
-let inFlightRefresh: Promise<MemberSessionTokens | null> | null = null;
+let inFlightRefresh: Promise<RefreshOutcome<MemberSessionTokens>> | null = null;
 
-export async function refreshMemberAccessToken(): Promise<MemberSessionTokens | null> {
+/** Same outcomes as the staff `refreshAccessToken`: only `rejected` ends the session. */
+export async function refreshMemberAccessToken(): Promise<RefreshOutcome<MemberSessionTokens>> {
   inFlightRefresh ??= withCrossTabLock('memberAuth-refresh', performRefresh).finally(() => {
     inFlightRefresh = null;
   });
   return inFlightRefresh;
 }
 
-async function performRefresh(): Promise<MemberSessionTokens | null> {
+async function performRefresh(): Promise<RefreshOutcome<MemberSessionTokens>> {
   const store = getActiveStore();
   const session = store?.getState().memberAuth;
-  if (!store || !session?.refreshToken) return null;
-  const refreshToken = newestRefreshToken('memberAuth', 'member', session.member?.id, session.refreshToken);
+  if (!store || !session?.refreshToken) return { status: 'rejected' };
+  const ownToken = session.refreshToken;
+  const memberId = session.member?.id;
 
-  try {
+  return refreshWithRetry(async () => {
+    const refreshToken = newestRefreshToken('memberAuth', 'member', memberId, ownToken);
     const slug = getCurrentTenantSlug();
     const res = await refreshOnlyClient.post<RefreshResponseBody>(
       '/member/auth/refresh',
@@ -44,7 +48,5 @@ async function performRefresh(): Promise<MemberSessionTokens | null> {
     store.dispatch(memberTokensRefreshed(res.data.data));
     await waitUntilPersisted('memberAuth', 'member', res.data.data.refreshToken);
     return res.data.data;
-  } catch {
-    return null;
-  }
+  });
 }

@@ -5,12 +5,12 @@ import { AppError, ConflictError, NotFoundError } from '../../../core/errors/app
 import { ErrorCode } from '../../../core/errors/error-codes';
 import { generateOpaqueToken } from '../../../core/security/token.util';
 import { isDataUrl, presignGetUrl, uploadDataUrl } from '../../../core/storage/storage.service';
-import { businessDate } from '../../../core/utils/business-time';
+import { businessDate, businessDay } from '../../../core/utils/business-time';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { assertBranchAccess, getBranchAccess } from '../../authentication/middlewares/branch-access.middleware';
 import { AuditLogRepository } from '../../authentication/repositories/audit-log.repository';
 import type { IamActor } from '../../authentication/utils/actor.util';
-import { MemberBalanceService } from '../../finance/services/member-balance.service';
+import { MemberBalanceService, membershipExpectedTotal, membershipFeesAtAssignment } from '../../finance/services/member-balance.service';
 import { MemberAuthService } from '../../member-auth/services/member-auth.service';
 import { notifyMembershipAssigned, notifyMembershipRenewed, notifyNewMemberRegistration } from '../../tenant-notifications/services/notification-trigger.service';
 import {
@@ -47,8 +47,11 @@ import { MemberRepository, type MemberRow } from '../repositories/member.reposit
 import { MembershipPlanRepository } from '../repositories/membership-plan.repository';
 import { MembershipRepository } from '../repositories/membership.repository';
 import { PtSessionLogRepository } from '../repositories/pt-session-log.repository';
-import { addDuration } from '../utils/duration.util';
+import { addDayDuration } from '../utils/duration.util';
+import { computePlanChangeCredit } from '../utils/plan-change-credit.util';
+import { computeFinalMembershipPrice } from '../utils/plan-pricing.util';
 
+import { GDPR_ERASED_NOTE } from './member-gdpr.service';
 import { MembershipTransferService } from './membership-transfer.service';
 
 
@@ -81,15 +84,16 @@ export async function performRenewal(
   autoRenew: boolean,
 ) {
   await memberships.supersede(currentMembershipId);
-  const now = new Date();
-  const endDate = addDuration(now, plan.durationValue, plan.durationType);
+  // India's calendar day, not the UTC one (still "yesterday" until 05:30 IST).
+  const today = businessDay();
+  const endDate = addDayDuration(today, plan.durationValue, plan.durationType);
   return memberships.create({
     tenantId,
     memberId,
     planId: plan.id,
-    startDate: now,
+    startDate: today,
     endDate,
-    durationDays: daysBetween(now, endDate),
+    durationDays: daysBetween(today, endDate),
     priceAtAssignment: plan.price,
     status: 'ACTIVE',
     autoRenew,
@@ -574,14 +578,21 @@ export class MemberService {
 
   async softDelete(id: string, actor: IamActor): Promise<void> {
     await this.mustFind(id, actor.userId);
-    await this.members.softDelete(id);
-    await this.audit(actor, 'member.deleted', id);
+    const cancelledInvoices = await this.members.softDelete(this.tenantId, id);
+    await this.audit(actor, 'member.deleted', id, cancelledInvoices > 0 ? { cancelledInvoices } : undefined);
   }
 
   async restore(id: string, actor: IamActor): Promise<void> {
     const member = await this.mustFind(id, actor.userId, { includeDeleted: true });
+    // An erased member's personal data is gone for good — bringing the row back would also reopen their plan dues.
+    if (member.deletedAt && member.notes === GDPR_ERASED_NOTE) {
+      throw new ConflictError(ErrorCode.CONFLICT, "This member's personal data was erased, so they can't be restored. Add them as a new member instead.");
+    }
     if (member.deletedAt) {
       await this.members.restore(id);
+      // Deleting cancelled the open invoices. Plan dues come back on their own (a fresh balance invoice); manual bills stay
+      // cancelled — they may have been settled outside the app while the member was gone, so staff re-issue them if needed.
+      await new MemberBalanceService(this.tenantId).reconcileForMember(id);
     } else {
       await this.members.setStatus(id, 'ACTIVE');
     }
@@ -608,10 +619,20 @@ export class MemberService {
     // lookup already gate on ACTIVE, so a PENDING membership grants no
     // check-in access until `pendingMembershipActivation` (scheduler) flips
     // it once startDate arrives.
-    const now = new Date();
-    const startDate = input.startDate ? new Date(input.startDate) : now;
-    const endDate = addDuration(startDate, plan.durationValue, plan.durationType);
-    const status = startDate > now ? 'PENDING' : 'ACTIVE';
+    // Date-only maths on India's calendar day: "today" is the IST date (the UTC
+    // one lags until 05:30 IST), and a chosen start date (`YYYY-MM-DD`, parsed
+    // as UTC midnight) is PENDING only if it is after that day.
+    const today = businessDay();
+    const startDate = input.startDate ? new Date(input.startDate) : today;
+    const endDate = addDayDuration(startDate, plan.durationValue, plan.durationType);
+    const status = startDate > today ? 'PENDING' : 'ACTIVE';
+    // One-off charges billed with this membership: the plan's joining fee, plus the member's own
+    // registration fee on their very first membership (renewals/upgrades never re-charge them).
+    const feesAtAssignment = membershipFeesAtAssignment(plan, { registrationFee: member.registrationFee, previousMemberships: member.memberships.length });
+    const discountAtAssignment = input.discount ?? 0;
+    if (discountAtAssignment > 0 && discountAtAssignment > membershipExpectedTotal({ priceAtAssignment: plan.price, feesAtAssignment, plan }) + 0.005) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'The discount cannot be more than the total for this plan.', 422);
+    }
     await this.memberships.create({
       tenantId: this.tenantId,
       memberId: id,
@@ -620,6 +641,8 @@ export class MemberService {
       endDate,
       durationDays: daysBetween(startDate, endDate),
       priceAtAssignment: plan.price,
+      feesAtAssignment,
+      discountAtAssignment,
       targetWeight: input.targetWeight,
       status,
       autoRenew: input.autoRenew ?? false,
@@ -673,22 +696,27 @@ export class MemberService {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'This member has no active membership to change — assign one first.', 422);
     }
     const plan = await this.mustFindPlan(planId);
+    const today = businessDay();
+    const carried = await this.planChangeCredit(current, plan, today);
 
     await this.memberships.supersede(current.id);
-    const now = new Date();
-    const endDate = addDuration(now, plan.durationValue, plan.durationType);
+    const endDate = addDayDuration(today, plan.durationValue, plan.durationType);
     await this.memberships.create({
       tenantId: this.tenantId,
       memberId: id,
       planId: plan.id,
-      startDate: now,
+      startDate: today,
       endDate,
-      durationDays: daysBetween(now, endDate),
+      durationDays: daysBetween(today, endDate),
       priceAtAssignment: plan.price,
+      // What was paid on the old plan beyond the days used carries over as a
+      // one-off amount off this membership (rule: plan-change-credit.util.ts),
+      // so the balance invoice and the "still due" check both see it.
+      discountAtAssignment: carried.credit,
       status: 'ACTIVE',
       autoRenew: current.autoRenew,
     });
-    await this.audit(actor, auditAction, id);
+    await this.audit(actor, auditAction, id, { fromPlanId: current.planId, toPlanId: plan.id, ...carried });
     await new MemberBalanceService(this.tenantId).reconcileForMember(id);
     return this.getById(id, actor.userId);
   }
@@ -699,7 +727,7 @@ export class MemberService {
     if (!current) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'This member has no active membership to extend — assign one first.', 422);
     }
-    const newEndDate = addDuration(current.endDate, input.days, 'DAYS');
+    const newEndDate = addDayDuration(current.endDate, input.days, 'DAYS');
     await this.memberships.update(current.id, {
       endDate: newEndDate,
       durationDays: current.durationDays + input.days,
@@ -1187,7 +1215,34 @@ export class MemberService {
     }
   }
 
-  private async audit(actor: IamActor, action: string, entityId: string): Promise<void> {
+  /** Old membership's paid-vs-used figures for `changePlan` — rule in plan-change-credit.util.ts. */
+  private async planChangeCredit(
+    current: MemberRow['memberships'][number],
+    newPlan: { price: Prisma.Decimal; discountPercentage: Prisma.Decimal; taxPercentage: Prisma.Decimal },
+    today: Date,
+  ): Promise<{ paidNet: number; held: number; usedValue: number; credit: number }> {
+    const [oldPlan, payments] = await Promise.all([
+      this.db.membershipPlan.findFirst({ where: { tenantId: this.tenantId, id: current.planId }, select: { discountPercentage: true, taxPercentage: true } }),
+      this.db.memberPayment.findMany({
+        where: { tenantId: this.tenantId, membershipId: current.id, status: { in: ['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'] } },
+        select: { finalAmount: true, refunds: { select: { amount: true } } },
+      }),
+    ]);
+    const paidNet = Math.round(payments.reduce((sum, p) => sum + Number(p.finalAmount) - p.refunds.reduce((r, x) => r + Number(x.amount), 0), 0) * 100) / 100;
+    const dayMs = 86_400_000;
+    const result = computePlanChangeCredit({
+      oldPlanFinalPrice: computeFinalMembershipPrice({ price: current.priceAtAssignment, discountPercentage: oldPlan?.discountPercentage ?? 0, taxPercentage: oldPlan?.taxPercentage ?? 0 }).finalPrice,
+      oldFees: Number(current.feesAtAssignment),
+      oldDiscount: Number(current.discountAtAssignment),
+      paidNet,
+      usedDays: Math.round((today.getTime() - current.startDate.getTime()) / dayMs),
+      totalDays: Math.round((current.endDate.getTime() - current.startDate.getTime()) / dayMs),
+      newFinalPrice: computeFinalMembershipPrice(newPlan).finalPrice,
+    });
+    return { paidNet, ...result };
+  }
+
+  private async audit(actor: IamActor, action: string, entityId: string, after?: Record<string, unknown>): Promise<void> {
     await this.auditLog.record({
       tenantId: this.tenantId,
       actorUserId: actor.userId,
@@ -1197,6 +1252,7 @@ export class MemberService {
       entityId,
       ipAddress: actor.ipAddress,
       userAgent: actor.userAgent,
+      ...(after ? { after } : {}),
     });
   }
 }

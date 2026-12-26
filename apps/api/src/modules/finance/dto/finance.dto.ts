@@ -295,9 +295,13 @@ export interface LedgerAnalyticsDto {
 
 /** Full-filtered-set totals attached to the income/expense list responses. */
 export interface LedgerSummaryDto {
+  /** Income: net of refunds (the revenue figure). Expenses: plain total. */
   total: string;
   count: number;
   average: string;
+  /** Income only: before refunds, and the refunds taken off it (total = gross − refunds). */
+  gross?: string;
+  refunds?: string;
 }
 
 export interface ListIncomeQuery {
@@ -321,6 +325,8 @@ export interface IncomeDto {
   branch: BranchSummaryDto | null;
   description: string | null;
   sourcePaymentId: string | null;
+  /** Refunded on this row's payment (0.00 for manual income); the row counts as amount − refundedAmount. */
+  refundedAmount: string;
   recordedBy: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;

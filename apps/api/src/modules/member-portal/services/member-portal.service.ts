@@ -2,6 +2,7 @@ import type { DeviceTokenPlatform, Prisma, TenantNotificationCategory } from '@p
 
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../../core/errors/app-error';
 import { ErrorCode } from '../../../core/errors/error-codes';
+import { businessDay } from '../../../core/utils/business-time';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { getRazorpayKeyId } from '../../admin-payment-gateways/services/razorpay-config.service';
 import { AttendanceRepository } from '../../attendance/repositories/attendance.repository';
@@ -138,7 +139,7 @@ export class MemberPortalService {
       tax: price.taxAmount,
       finalAmount: price.finalPrice,
       method: 'ONLINE_GATEWAY',
-      paymentDate: new Date(),
+      paymentDate: businessDay(),
       status: 'PENDING',
       notes: 'Self-service membership renewal',
       recordedBy: null,
@@ -282,7 +283,7 @@ export class MemberPortalService {
       tax: 0,
       finalAmount: amount,
       method: 'ONLINE_GATEWAY',
-      paymentDate: new Date(),
+      paymentDate: businessDay(),
       status: 'PENDING',
       notes: 'Self-service invoice payment',
       recordedBy: null,

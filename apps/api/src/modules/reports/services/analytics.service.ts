@@ -1,4 +1,6 @@
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
+import { SUCCESSISH_STATUSES } from '../../finance/utils/payments-analytics.util';
+import { expenseBranchWhere, ledgerByBranch, ledgerByDay, ledgerWhere, loadLedgerRows } from '../../finance/utils/revenue-ledger';
 import type { BranchComparisonRow, RevenueTrendPoint, TrendPoint } from '../dto/reports.dto';
 import { resolveBranchScope } from '../utils/branch-scope.util';
 import { addDaysStr, fillDailyTrend, resolveDateRange } from '../utils/date-range.util';
@@ -17,16 +19,16 @@ export class AnalyticsService {
     const fromDate = new Date(`${from}T00:00:00.000Z`);
     const toDate = new Date(`${to}T23:59:59.999Z`);
 
-    const [incomeRows, expenseRows] = await Promise.all([
-      this.db.income.findMany({ where: { tenantId: this.tenantId, deletedAt: null, branchId, incomeDate: { gte: fromDate, lte: toDate } }, select: { incomeDate: true, amount: true } }),
-      this.db.expense.findMany({ where: { tenantId: this.tenantId, deletedAt: null, branchId, expenseDate: { gte: fromDate, lte: toDate } }, select: { expenseDate: true, amount: true } }),
+    // Revenue = net of refunds, gym-wide rows included (finance/utils/revenue-ledger.ts).
+    const [ledgerRows, expenseRows] = await Promise.all([
+      loadLedgerRows(this.db, ledgerWhere(this.tenantId, from, to, branchId)),
+      this.db.expense.findMany({
+        where: { AND: [{ tenantId: this.tenantId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } }, expenseBranchWhere(branchId)] },
+        select: { expenseDate: true, amount: true },
+      }),
     ]);
 
-    const incomeByDate = new Map<string, number>();
-    for (const r of incomeRows) {
-      const key = r.incomeDate.toISOString().slice(0, 10);
-      incomeByDate.set(key, (incomeByDate.get(key) ?? 0) + Number(r.amount));
-    }
+    const incomeByDate = ledgerByDay(ledgerRows);
     const expenseByDate = new Map<string, number>();
     for (const r of expenseRows) {
       const key = r.expenseDate.toISOString().slice(0, 10);
@@ -129,8 +131,9 @@ export class AnalyticsService {
 
     const [collected, invoiced] = await Promise.all([
       this.db.memberPayment.findMany({
-        where: { tenantId: this.tenantId, branchId, status: 'SUCCESS', paymentDate: { gte: fromDate, lte: toDate } },
-        select: { paymentDate: true, finalAmount: true },
+        // Kept money: every payment that was charged, minus what was refunded on it.
+        where: { tenantId: this.tenantId, branchId, status: { in: SUCCESSISH_STATUSES }, paymentDate: { gte: fromDate, lte: toDate } },
+        select: { paymentDate: true, finalAmount: true, refunds: { select: { amount: true } } },
       }),
       this.db.memberInvoice.findMany({
         where: { tenantId: this.tenantId, branchId, invoiceDate: { gte: fromDate, lte: toDate } },
@@ -141,7 +144,8 @@ export class AnalyticsService {
     const collectedByDate = new Map<string, number>();
     for (const r of collected) {
       const key = r.paymentDate.toISOString().slice(0, 10);
-      collectedByDate.set(key, (collectedByDate.get(key) ?? 0) + Number(r.finalAmount));
+      const kept = Number(r.finalAmount) - Math.min(Number(r.finalAmount), r.refunds.reduce((sum, x) => sum + Number(x.amount), 0));
+      collectedByDate.set(key, Math.round(((collectedByDate.get(key) ?? 0) + kept) * 100) / 100);
     }
     const invoicedByDate = new Map<string, number>();
     for (const r of invoiced) {
@@ -179,11 +183,7 @@ export class AnalyticsService {
         where: { tenantId: this.tenantId, deletedAt: null, branchId: { in: branchIds }, status: 'ACTIVE' },
         _count: { _all: true },
       }),
-      this.db.income.groupBy({
-        by: ['branchId'],
-        where: { tenantId: this.tenantId, deletedAt: null, branchId: { in: branchIds }, incomeDate: { gte: monthStart, lte: todayEnd } },
-        _sum: { amount: true },
-      }),
+      loadLedgerRows(this.db, ledgerWhere(this.tenantId, range.from, range.to, { in: branchIds })),
       this.db.attendance.groupBy({
         by: ['branchId'],
         where: { tenantId: this.tenantId, deletedAt: null, branchId: { in: branchIds }, attendanceDate: { gte: monthStart, lte: todayEnd } },
@@ -192,7 +192,7 @@ export class AnalyticsService {
     ]);
 
     const membersMap = new Map(members.map((r) => [r.branchId, r._count._all]));
-    const revenueMap = new Map(revenue.map((r) => [r.branchId, Number(r._sum.amount) || 0]));
+    const revenueMap = ledgerByBranch(revenue);
     const attendanceMap = new Map(attendance.map((r) => [r.branchId, r._count._all]));
 
     return branches.map((b) => ({

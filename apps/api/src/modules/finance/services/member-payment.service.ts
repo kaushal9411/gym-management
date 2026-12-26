@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { ConflictError, NotFoundError, ValidationError } from '../../../core/errors/app-error';
 import { ErrorCode } from '../../../core/errors/error-codes';
 import { logger } from '../../../core/logging/logger';
+import { BUSINESS_CURRENCY_SYMBOL, businessDay } from '../../../core/utils/business-time';
 import { redis } from '../../../infrastructure/cache/redis';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { emitToTenant } from '../../../infrastructure/realtime/socket-server';
@@ -40,6 +41,21 @@ const LINK_CREATION_GRACE_MS = 2 * 60_000;
 const isLink = (payment: { transactionReference: string | null }) => payment.transactionReference?.startsWith('plink_') ?? false;
 const isOrder = (payment: { transactionReference: string | null }) => payment.transactionReference?.startsWith('order_') ?? false;
 const sameAmount = (a: number, b: number) => Math.abs(a - b) < 0.01;
+/** Money compared in whole paisa, so float noise never lets an extra paisa through (1064.99 + 0.01 tolerance accepted 1065.00). */
+const paisa = (n: number) => Math.round(n * 100);
+const fitsIn = (amount: number, limit: number) => paisa(amount) <= paisa(limit);
+/** How long one member's payment is held for, at most — a crashed request must not block the member for good. */
+const MEMBER_LOCK_TTL_SECONDS = 60;
+const MEMBER_LOCK_WAIT_MS = 20_000;
+/** A second identical payment with no plan or invoice to cap it, this soon after the first, is a double press, not a new payment. */
+const DUPLICATE_WINDOW_MS = 30_000;
+
+/** amount − discount + tax, refused when it comes to nothing: a discount that eats the whole amount recorded a ₹0 "paid" payment and a ₹0 PAID invoice. */
+function assertPositiveTotal(amount: number, discount: number, tax: number): number {
+  const total = paisa(amount - discount + tax) / 100;
+  if (total <= 0) throw new ValidationError('The discount is equal to or more than the amount, so there is nothing to collect. Lower the discount.');
+  return total;
+}
 
 type PendingPayment = Pick<MemberPaymentDetailRow, 'id' | 'status' | 'method' | 'transactionReference' | 'createdAt' | 'invoiceId'>;
 
@@ -131,7 +147,47 @@ export class MemberPaymentService {
     return toDetailDto(await this.mustFind(id, actorUserId));
   }
 
+  /**
+   * One payment per member at a time: the "still due" check and the insert must not interleave, or three identical requests
+   * sent at the same moment all see the full amount as due and all get recorded. Shared with payment links on purpose.
+   */
+  private async withMemberLock<T>(memberId: string, work: () => Promise<T>): Promise<T> {
+    const lock = `member-payment:${this.tenantId}:${memberId}`;
+    const giveUpAt = Date.now() + MEMBER_LOCK_WAIT_MS;
+    while (!(await redis.set(lock, '1', 'EX', MEMBER_LOCK_TTL_SECONDS, 'NX'))) {
+      if (Date.now() > giveUpAt) throw new ConflictError(ErrorCode.CONFLICT, 'Another payment for this member is being saved. Please wait a moment and try again.');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    try {
+      return await work();
+    } finally {
+      await redis.del(lock);
+    }
+  }
+
+  private async assertNotDuplicate(memberId: string, finalAmount: number, method: CreatePaymentInput['method'], paymentDate: Date): Promise<void> {
+    const recent = await this.db.memberPayment.findMany({
+      where: {
+        tenantId: this.tenantId,
+        memberId,
+        method,
+        paymentDate,
+        // No plan/invoice filter: a successful payment gets its own receipt invoice straight away, so the first press already has one.
+        status: { in: ['SUCCESS', 'PENDING'] },
+        createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+      },
+      select: { finalAmount: true },
+    });
+    if (recent.some((p) => paisa(Number(p.finalAmount)) === paisa(finalAmount))) {
+      throw new ConflictError(ErrorCode.CONFLICT, 'The same payment for this member was saved a few seconds ago. If this is a second payment, wait 30 seconds and save it again.');
+    }
+  }
+
   async create(input: CreatePaymentInput, actor: IamActor): Promise<MemberPaymentDetailDto> {
+    return this.withMemberLock(input.memberId, () => this.createLocked(input, actor));
+  }
+
+  private async createLocked(input: CreatePaymentInput, actor: IamActor): Promise<MemberPaymentDetailDto> {
     const member = decryptMemberContactNullable(
       await this.db.member.findFirst({
         where: { tenantId: this.tenantId, id: input.memberId, deletedAt: null },
@@ -150,10 +206,12 @@ export class MemberPaymentService {
 
     let invoice = null;
     if (input.invoiceId) {
+      // The member's own invoice only — the lock above is per member, so another member's invoice would slip past it.
       invoice = await this.db.memberInvoice.findFirst({
-        where: { tenantId: this.tenantId, id: input.invoiceId },
+        where: { tenantId: this.tenantId, id: input.invoiceId, memberId: input.memberId },
       });
       if (!invoice) throw new NotFoundError('Invoice not found.');
+      if (invoice.status === 'CANCELLED') throw new ConflictError(ErrorCode.CONFLICT, 'This invoice was cancelled, so it cannot be paid.');
       // Business rule: prevent duplicate payments for the same invoice.
       const existing = await this.payments.findActiveByInvoice(this.tenantId, input.invoiceId);
       if (existing) throw new ConflictError(ErrorCode.CONFLICT, 'This invoice already has an active payment recorded against it.');
@@ -161,11 +219,14 @@ export class MemberPaymentService {
 
     const discount = input.discount ?? 0;
     const tax = input.tax ?? 0;
-    const finalAmount = Math.max(input.amount - discount + tax, 0);
-    const paymentDate = input.paymentDate ? new Date(input.paymentDate) : new Date();
+    const finalAmount = assertPositiveTotal(input.amount, discount, tax);
+    // No date given means today in India — the UTC date is still yesterday until 05:30 IST.
+    const paymentDate = input.paymentDate ? new Date(input.paymentDate) : businessDay();
     const status = input.status ?? 'SUCCESS';
     const { membershipId, invoiceId } = await this.resolveDues(input.memberId, input, invoice, finalAmount);
     if (membershipId && (status === 'SUCCESS' || status === 'PENDING')) await this.assertCollectable(membershipId, finalAmount);
+    // No plan or invoice means no "still due" limit, so catch the double press here (still inside the member lock).
+    if (!membershipId && !invoiceId) await this.assertNotDuplicate(input.memberId, finalAmount, input.method, paymentDate);
     const paymentNumber = await this.payments.nextPaymentNumber(this.tenantId);
 
     const payment = await this.payments.create({
@@ -215,17 +276,7 @@ export class MemberPaymentService {
    */
   async createPaymentLink(input: CreatePaymentLinkInput, actor: IamActor): Promise<PaymentLinkDto> {
     // One at a time per member: a double press (or two staff) waits here, then finds the first link and sends that one again.
-    const lock = `payment-link:${this.tenantId}:${input.memberId}`;
-    const giveUpAt = Date.now() + 20_000;
-    while (!(await redis.set(lock, '1', 'EX', 60, 'NX'))) {
-      if (Date.now() > giveUpAt) throw new ConflictError(ErrorCode.CONFLICT, 'A payment link for this member is already being sent. Please wait a moment.');
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    try {
-      return await this.createOrResendLink(input, actor);
-    } finally {
-      await redis.del(lock);
-    }
+    return this.withMemberLock(input.memberId, () => this.createOrResendLink(input, actor));
   }
 
   private async createOrResendLink(input: CreatePaymentLinkInput, actor: IamActor): Promise<PaymentLinkDto> {
@@ -291,7 +342,7 @@ export class MemberPaymentService {
       tax,
       finalAmount,
       method: 'ONLINE_GATEWAY',
-      paymentDate: new Date(),
+      paymentDate: businessDay(),
       status: 'PENDING',
       notes: input.notes,
       recordedBy: actor.userId,
@@ -371,13 +422,13 @@ export class MemberPaymentService {
       return {};
     }
     const total = Number(match.totalAmount);
-    if (match.membershipId) return finalAmount <= total + 0.01 ? { membershipId: match.membershipId } : {};
+    if (match.membershipId) return fitsIn(finalAmount, total) ? { membershipId: match.membershipId } : {};
     return sameAmount(total, finalAmount) ? { invoiceId: match.id } : {};
   }
 
   private async fitsMembership(membershipId: string, finalAmount: number): Promise<boolean> {
     const { blocked, remaining } = await new MemberBalanceService(this.tenantId).collectable(membershipId);
-    return !blocked && finalAmount <= remaining + 0.01;
+    return !blocked && fitsIn(finalAmount, remaining);
   }
 
   /**
@@ -506,6 +557,11 @@ export class MemberPaymentService {
   }
 
   async update(id: string, input: UpdatePaymentInput, actor: IamActor): Promise<MemberPaymentDetailDto> {
+    const { member } = await this.mustFind(id, actor.userId);
+    return this.withMemberLock(member.id, () => this.updateLocked(id, input, actor));
+  }
+
+  private async updateLocked(id: string, input: UpdatePaymentInput, actor: IamActor): Promise<MemberPaymentDetailDto> {
     const existing = await this.mustFind(id, actor.userId);
     if (existing.status === 'REFUNDED' || existing.status === 'PARTIALLY_REFUNDED') {
       throw new ConflictError(ErrorCode.CONFLICT, 'A refunded payment cannot be edited.');
@@ -514,7 +570,8 @@ export class MemberPaymentService {
     const amount = input.amount ?? Number(existing.amount);
     const discount = input.discount ?? Number(existing.discount);
     const tax = input.tax ?? Number(existing.tax);
-    const finalAmount = Math.max(amount - discount + tax, 0);
+    const repriced = input.amount !== undefined || input.discount !== undefined || input.tax !== undefined;
+    const finalAmount = repriced ? assertPositiveTotal(amount, discount, tax) : Math.max(amount - discount + tax, 0);
     const wasSuccess = existing.status === 'SUCCESS';
 
     // Editing can re-aim, re-price or re-activate a payment — hold it to the same "never more than is due" rule as recording one.
@@ -554,6 +611,11 @@ export class MemberPaymentService {
   }
 
   async cancel(id: string, actor: IamActor): Promise<void> {
+    const { member } = await this.mustFind(id, actor.userId);
+    await this.withMemberLock(member.id, () => this.cancelLocked(id, actor));
+  }
+
+  private async cancelLocked(id: string, actor: IamActor): Promise<void> {
     const payment = await this.mustFind(id, actor.userId);
     if (payment.status === 'REFUNDED' || payment.status === 'PARTIALLY_REFUNDED') {
       throw new ConflictError(ErrorCode.CONFLICT, 'A refunded payment cannot be cancelled.');
@@ -562,7 +624,29 @@ export class MemberPaymentService {
     if (payment.method === 'ONLINE_GATEWAY' && payment.status === 'PENDING') await this.cancelOnlinePayment(payment);
     else await this.payments.update(id, { status: 'CANCELLED' });
     await this.syncIncomeForPayment((await this.payments.findById(this.tenantId, id))!);
+    await this.releaseInvoiceOfCancelled(payment);
+    // The money no longer counts, so the plan's balance due comes back.
+    if (payment.membership) await new MemberBalanceService(this.tenantId).reconcile(payment.membership.id);
     await this.audit(actor, 'member_payment.cancelled', id);
+  }
+
+  /**
+   * A cancelled payment must not leave its invoice saying PAID. The receipt the payment made for itself (created after it, or a
+   * plan's balance invoice it was turned into) is cancelled — the balance reconcile issues a fresh one for what is still due.
+   * An invoice that existed before the payment (a manual bill) is opened again, unless another payment still covers it —
+   * or the member is deleted/erased: their open bills were cancelled on delete, so this one is cancelled too.
+   */
+  private async releaseInvoiceOfCancelled(payment: MemberPaymentDetailRow): Promise<void> {
+    if (!payment.invoiceId) return;
+    const invoice = await this.db.memberInvoice.findFirst({
+      where: { tenantId: this.tenantId, id: payment.invoiceId },
+      select: { id: true, status: true, membershipId: true, createdAt: true },
+    });
+    if (!invoice || invoice.status !== 'PAID') return;
+    if (await this.payments.findActiveByInvoice(this.tenantId, invoice.id)) return;
+    const ownReceipt = Boolean(invoice.membershipId) || invoice.createdAt.getTime() >= payment.createdAt.getTime();
+    const member = await this.db.member.findFirst({ where: { tenantId: this.tenantId, id: payment.member.id }, select: { deletedAt: true } });
+    await this.invoiceService.markStatus(invoice.id, ownReceipt || member?.deletedAt ? 'CANCELLED' : 'UNPAID');
   }
 
   /**
@@ -631,7 +715,7 @@ export class MemberPaymentService {
   private async assertCollectable(membershipId: string, finalAmount: number, excludePaymentId?: string): Promise<void> {
     const { blocked, remaining } = await new MemberBalanceService(this.tenantId).collectable(membershipId, excludePaymentId);
     if (blocked) throw new ConflictError(ErrorCode.CONFLICT, blocked);
-    if (finalAmount > remaining + 0.01) {
+    if (!fitsIn(finalAmount, remaining)) {
       const waiting = await this.db.memberPayment.findFirst({
         where: { tenantId: this.tenantId, membershipId, method: 'ONLINE_GATEWAY', status: 'PENDING', ...(excludePaymentId ? { id: { not: excludePaymentId } } : {}) },
         select: { paymentNumber: true, finalAmount: true },
@@ -645,7 +729,7 @@ export class MemberPaymentService {
       }
       throw new ConflictError(
         ErrorCode.CONFLICT,
-        remaining <= 0.01
+        paisa(remaining) <= 0
           ? 'This membership is already fully paid — a second payment for it can\'t be recorded.'
           : `This payment is more than what is still due on this membership (${remaining.toFixed(2)}).`,
       );
@@ -683,7 +767,9 @@ export class MemberPaymentService {
     const remaining = finalAmount - alreadyRefunded;
     const refundAmount = input.amount ?? remaining;
     if (refundAmount <= 0 || refundAmount > remaining + 0.001) {
-      throw new ValidationError(`Refund amount must be between 0 and the remaining refundable balance ($${remaining.toFixed(2)}).`);
+      const settings = await this.db.tenantSettings.findUnique({ where: { tenantId: this.tenantId }, select: { currencySymbol: true } });
+      const symbol = settings?.currencySymbol ?? BUSINESS_CURRENCY_SYMBOL;
+      throw new ValidationError(`Refund amount must be between 0 and the remaining refundable balance (${symbol}${remaining.toFixed(2)}).`);
     }
 
     await this.payments.createRefund({
@@ -698,6 +784,8 @@ export class MemberPaymentService {
     const isFullyRefunded = newTotal >= finalAmount - 0.001;
     await this.payments.update(id, { status: isFullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED' });
     await this.audit(actor, 'member_payment.refunded', id);
+    // A refund changes what still counts as paid, so the plan's balance invoice has to follow it.
+    if (payment.membership) await new MemberBalanceService(this.tenantId).reconcile(payment.membership.id);
 
     return toDetailDto((await this.payments.findById(this.tenantId, id))!);
   }

@@ -1145,23 +1145,29 @@ model MemberOtpCode {
 /// (the old one flips to SUPERSEDED) so Renewal History is just this
 /// member's rows ordered by `createdAt`, no separate history table needed.
 model Membership {
-  id                String           @id @default(uuid()) @db.Uuid
-  tenantId          String           @map("tenant_id") @db.Uuid
-  memberId          String           @map("member_id") @db.Uuid
-  planId            String           @map("plan_id") @db.Uuid
-  startDate         DateTime         @map("start_date") @db.Date
-  endDate           DateTime         @map("end_date") @db.Date
+  id                   String           @id @default(uuid()) @db.Uuid
+  tenantId             String           @map("tenant_id") @db.Uuid
+  memberId             String           @map("member_id") @db.Uuid
+  planId               String           @map("plan_id") @db.Uuid
+  startDate            DateTime         @map("start_date") @db.Date
+  endDate              DateTime         @map("end_date") @db.Date
   /// Snapshot from the plan at assignment time — later plan edits don't
   /// retroactively change a membership someone already bought.
-  durationDays      Int              @map("duration_days")
-  priceAtAssignment Decimal          @map("price_at_assignment") @db.Decimal(10, 2)
+  durationDays         Int              @map("duration_days")
+  priceAtAssignment    Decimal          @map("price_at_assignment") @db.Decimal(10, 2)
+  /// One-off charges billed with this membership on top of the plan price (snapshot at assignment):
+  /// the plan's joining fee, plus the member's registration fee on their very first membership.
+  /// Renewals, upgrades and transfers never re-charge them (0).
+  feesAtAssignment     Decimal          @default(0) @map("fees_at_assignment") @db.Decimal(10, 2)
+  /// One-off staff discount given at assignment (Add Member wizard) — lowers what the member owes.
+  discountAtAssignment Decimal          @default(0) @map("discount_at_assignment") @db.Decimal(10, 2)
   /// Optional per-member weight-loss/gain target for this assignment
   /// (Add Member wizard, Prompt 82) — member-specific, not a plan property.
-  targetWeight      Decimal?         @map("target_weight") @db.Decimal(5, 2)
-  status            MembershipStatus @default(ACTIVE)
-  autoRenew         Boolean          @default(false) @map("auto_renew")
-  createdAt         DateTime         @default(now()) @map("created_at")
-  updatedAt         DateTime         @updatedAt @map("updated_at")
+  targetWeight         Decimal?         @map("target_weight") @db.Decimal(5, 2)
+  status               MembershipStatus @default(ACTIVE)
+  autoRenew            Boolean          @default(false) @map("auto_renew")
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
 
   tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   member         Member              @relation(fields: [memberId], references: [id], onDelete: Cascade)

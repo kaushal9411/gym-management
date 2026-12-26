@@ -132,6 +132,7 @@ class MemberRepository {
     String planId, {
     DateTime? startDate,
     double? targetWeight,
+    double? discount,
   }) async {
     try {
       final response = await _dio.put<Map<String, dynamic>>(
@@ -141,6 +142,8 @@ class MemberRepository {
           if (startDate != null)
             'startDate': startDate.toIso8601String().substring(0, 10),
           if (targetWeight != null) 'targetWeight': targetWeight,
+          // One-off staff discount on this membership (Add Member) — lowers the member's dues.
+          if (discount != null && discount > 0) 'discount': discount,
         },
       );
       return GymMember.fromJson(response.data!['data'] as Map<String, dynamic>);

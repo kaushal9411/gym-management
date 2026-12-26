@@ -6,6 +6,7 @@ import {
   COLLECTED_STATUSES,
   SUCCESSISH_STATUSES,
 } from '../../finance/utils/payments-analytics.util';
+import { expenseBranchWhere, ledgerBySource, ledgerWhere, loadLedgerRows } from '../../finance/utils/revenue-ledger';
 import { STAFF_ROLE_NAMES } from '../../staff/dto/staff.dto';
 import type { ReportFilters } from '../dto/reports.dto';
 import { resolveBranchScope } from '../utils/branch-scope.util';
@@ -206,42 +207,27 @@ export class ReportSummaryService {
     range: DateRange,
     previousRange: DateRange,
   ): Promise<ReportSummaryBody> {
-    const t = this.tenantId;
-    // Same population as the Revenue report list (status SUCCESS) so the summary reconciles with the table beneath it.
-    const base = { tenantId: t, branchId: scope, status: 'SUCCESS' as const };
-    const [days, methods] = await Promise.all([
-      this.db.memberPayment.groupBy({
-        by: ['paymentDate'],
-        where: {
-          ...base,
-          paymentDate: { gte: dayStart(previousRange.from), lte: dayStart(range.to) },
-        },
-        _sum: { finalAmount: true },
-        _count: { _all: true },
-      }),
-      this.db.memberPayment.groupBy({
-        by: ['method'],
-        where: { ...base, paymentDate: rangeFilter(range) },
-        _sum: { finalAmount: true },
-      }),
-    ]);
+    // The income ledger net of refunds — same rows as the Revenue report list beneath it, and the same
+    // revenue the dashboard and Income page show (finance/utils/revenue-ledger.ts).
+    const rows = await loadLedgerRows(this.db, ledgerWhere(this.tenantId, previousRange.from, range.to, scope));
     const amount = totalsFromDays(
-      days.map((r) => ({ date: iso(r.paymentDate), value: Number(r._sum.finalAmount ?? 0) })),
+      rows.map((r) => ({ date: r.date, value: r.net })),
       range,
       previousRange,
     );
     const count = totalsFromDays(
-      days.map((r) => ({ date: iso(r.paymentDate), value: r._count._all })),
+      rows.map((r) => ({ date: r.date, value: 1 })),
       range,
       previousRange,
     );
+    const inRange = rows.filter((r) => r.date >= range.from && r.date <= range.to);
     return revenueSummary({
       range,
       previousRange,
       amount: amount.totals,
       count: count.totals,
-      byMethod: methods
-        .map((m) => ({ label: m.method, value: Number(m._sum.finalAmount ?? 0) }))
+      byMethod: [...ledgerBySource(inRange).entries()]
+        .map(([label, value]) => ({ label, value }))
         .sort((a, b) => b.value - a.value),
       byDay: amount.byDay,
     });
@@ -252,7 +238,8 @@ export class ReportSummaryService {
     range: DateRange,
     previousRange: DateRange,
   ): Promise<ReportSummaryBody> {
-    const base = { tenantId: this.tenantId, deletedAt: null, branchId: scope };
+    // Gym-wide (no-branch) expenses count in every branch view, matching the Expense report list.
+    const base = { tenantId: this.tenantId, deletedAt: null, ...expenseBranchWhere(scope) };
     const [days, categories] = await Promise.all([
       this.db.expense.groupBy({
         by: ['expenseDate'],

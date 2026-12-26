@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 import { newestRefreshToken, waitUntilPersisted, withCrossTabLock } from '@/lib/cross-tab-session';
+import { refreshWithRetry, type RefreshOutcome } from '@/lib/session-refresh';
 import { getActiveStore } from '@/store';
 import { tokensRefreshed } from '../store/auth-slice';
 import { getCurrentTenantSlug } from '../utils/tenant-detection';
@@ -26,22 +27,25 @@ interface RefreshResponseBody {
  * awaits the same in-flight promise instead of racing a second rotation
  * (which would revoke the first one's new token, per reuse detection).
  */
-let inFlightRefresh: Promise<SessionTokens | null> | null = null;
+let inFlightRefresh: Promise<RefreshOutcome<SessionTokens>> | null = null;
 
-export async function refreshAccessToken(): Promise<SessionTokens | null> {
+/** `rejected` = the session is over; `unavailable` = no real answer (offline, 429, 5xx) after retries, keep the session. */
+export async function refreshAccessToken(): Promise<RefreshOutcome<SessionTokens>> {
   inFlightRefresh ??= withCrossTabLock('auth-refresh', performRefresh).finally(() => {
     inFlightRefresh = null;
   });
   return inFlightRefresh;
 }
 
-async function performRefresh(): Promise<SessionTokens | null> {
+async function performRefresh(): Promise<RefreshOutcome<SessionTokens>> {
   const store = getActiveStore();
   const session = store?.getState().auth;
-  if (!store || !session?.refreshToken) return null;
-  const refreshToken = newestRefreshToken('auth', 'user', session.user?.id, session.refreshToken);
+  if (!store || !session?.refreshToken) return { status: 'rejected' };
+  const ownToken = session.refreshToken;
+  const userId = session.user?.id;
 
-  try {
+  return refreshWithRetry(async () => {
+    const refreshToken = newestRefreshToken('auth', 'user', userId, ownToken);
     const slug = getCurrentTenantSlug();
     const res = await refreshOnlyClient.post<RefreshResponseBody>(
       '/auth/refresh',
@@ -59,7 +63,5 @@ async function performRefresh(): Promise<SessionTokens | null> {
     store.dispatch(tokensRefreshed(tokens));
     await waitUntilPersisted('auth', 'user', tokens.refreshToken);
     return tokens;
-  } catch {
-    return null;
-  }
+  });
 }

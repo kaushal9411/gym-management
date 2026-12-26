@@ -5,6 +5,9 @@ import type { IamActor } from '../../authentication/utils/actor.util';
 import type { MemberGdprExportDto } from '../dto/member.dto';
 import { MemberRepository } from '../repositories/member.repository';
 
+/** Written into `notes` by an erasure — also how `MemberService.restore` knows an erased member must stay deleted. */
+export const GDPR_ERASED_NOTE = 'Personal data erased per GDPR request.';
+
 /**
  * GDPR export/erasure (audit remediation, Prompt 46) — a standalone service
  * (not folded into `MemberService`) so it can be called identically from
@@ -193,10 +196,16 @@ export class MemberGdprService {
       medicalConditions: null,
       allergies: null,
       fitnessGoals: null,
-      notes: 'Personal data erased per GDPR request.',
+      notes: GDPR_ERASED_NOTE,
       status: 'INACTIVE',
       deletedAt: new Date(),
     });
+
+    // Same step as a normal delete: open invoices (unpaid / part-paid / overdue) are cancelled so an erased member never
+    // leaves money "owed" on the books. Paid and cancelled invoices stay as accounting history.
+    const cancelledInvoices = await this.members.softDelete(this.tenantId, memberId);
+
+    await this.scrubMoneyText(memberId);
 
     await this.auditLog.record({
       tenantId: this.tenantId,
@@ -207,6 +216,24 @@ export class MemberGdprService {
       entityId: memberId,
       ipAddress: actor.ipAddress,
       userAgent: actor.userAgent,
+      ...(cancelledInvoices > 0 ? { after: { cancelledInvoices } } : {}),
     });
+  }
+
+  /**
+   * Invoices, payments and refunds stay for accounting (amounts, dates, status), but their free text can hold a name or
+   * phone number someone typed in — wipe it. The auto income row for a payment names the member, so it goes back to the
+   * plain "Payment PAY-xxxx" label.
+   */
+  private async scrubMoneyText(memberId: string): Promise<void> {
+    const { tenantId } = this;
+    await this.db.memberInvoice.updateMany({ where: { tenantId, memberId, notes: { not: null } }, data: { notes: null } });
+    await this.db.memberPayment.updateMany({ where: { tenantId, memberId, notes: { not: null } }, data: { notes: null } });
+    const payments = await this.db.memberPayment.findMany({ where: { tenantId, memberId }, select: { id: true, paymentNumber: true } });
+    if (payments.length === 0) return;
+    await this.db.memberPaymentRefund.updateMany({ where: { tenantId, paymentId: { in: payments.map((p) => p.id) }, reason: { not: null } }, data: { reason: null } });
+    for (const p of payments) {
+      await this.db.income.updateMany({ where: { tenantId, sourcePaymentId: p.id }, data: { description: `Payment ${p.paymentNumber}` } });
+    }
   }
 }

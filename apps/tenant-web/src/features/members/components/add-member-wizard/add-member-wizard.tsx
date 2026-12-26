@@ -142,6 +142,9 @@ export function AddMemberWizard() {
             planId: program.planId,
             startDate: program.startDate || undefined,
             targetWeight: program.targetWeight ? Number(program.targetWeight) : undefined,
+            // The server bills the plan's joining fee and the registration fee with the membership, and
+            // this discount lowers it — so the member's dues match the total shown here.
+            discount: manualDiscount > 0 ? manualDiscount : undefined,
           },
         });
         membershipId = updated.membershipHistory[0]?.id;
@@ -158,10 +161,10 @@ export function AddMemberWizard() {
       // Paying the full balance: send the itemizable breakdown (plan price, plan
       // discount/tax, registration fee all folded into amount/discount/tax) so the
       // auto-generated invoice shows the real detail instead of one flat number.
-      // A partial payment (staff typed less than the total due) falls back to the
-      // literal pre-existing behavior — just what was typed, no plan-level
-      // discount/tax applied — since a partial amount can't be cleanly decomposed
-      // without guessing how much of the shortfall is "pre-tax" vs "pre-discount".
+      // A partial payment (staff typed less than the total due) records exactly the
+      // cash received: the manual discount is shown on it as a line (amount = cash +
+      // discount, discount = discount) so its final amount is still the cash, never
+      // cash minus the discount. The discount itself already lowered the dues above.
       const isFullPayment = priceBreakdown !== null && amountTyped >= totalDue - 0.005;
       const paymentPayload = isFullPayment
         ? {
@@ -169,7 +172,7 @@ export function AddMemberWizard() {
             discount: (priceBreakdown?.discountAmount ?? 0) + manualDiscount,
             tax: priceBreakdown?.taxAmount ?? 0,
           }
-        : { amount: amountTyped, discount: manualDiscount };
+        : { amount: amountTyped + manualDiscount, discount: manualDiscount };
 
       try {
         await createPayment.mutateAsync({

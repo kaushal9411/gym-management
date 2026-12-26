@@ -1035,9 +1035,11 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
 
   String _money(double v) => '${AppCurrency.symbol}${v.round()}';
 
+  /// What the gym kept: SUCCESS and part-refunded payments, each net of its
+  /// refunds — the same rule as the server's dues and the web member page.
   double get _totalPaid => _payments
-      .where((p) => p.status == 'SUCCESS')
-      .fold(0.0, (s, p) => s + p.finalAmount);
+      .where((p) => p.status == 'SUCCESS' || p.status == 'PARTIALLY_REFUNDED')
+      .fold(0.0, (s, p) => s + p.finalAmount - p.totalRefunded);
 
   String _pretty(String? v) {
     if (v == null || v.isEmpty) return '—';

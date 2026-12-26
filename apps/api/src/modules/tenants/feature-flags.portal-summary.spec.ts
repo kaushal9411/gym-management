@@ -258,7 +258,12 @@ function wireDashboardDb() {
   h.db.member = { count: count(10), findMany: fn().mockResolvedValue([]) };
   h.db.membership = { count: count(3) };
   h.db.attendance = { count: count(7), findMany: fn().mockResolvedValue([]) };
-  h.db.income = { aggregate: agg({ _sum: { amount: 1200 } }) };
+  // Revenue comes from the ledger rows net of refunds (finance/utils/revenue-ledger.ts): 1500 paid, 300 refunded.
+  h.db.income = {
+    findMany: fn().mockResolvedValue([
+      { id: 'i1', amount: 1500, incomeDate: new Date('2026-12-01T00:00:00Z'), branchId: null, branch: null, category: 'MEMBERSHIP_FEE', description: null, sourcePayment: { method: 'CASH', refunds: [{ amount: 300 }] } },
+    ]),
+  };
   h.db.expense = { aggregate: agg({ _sum: { amount: 300 } }) };
   h.db.memberInvoice = { aggregate: agg({ _sum: { totalAmount: 450 } }) };
   h.db.user = { count: count(5) };

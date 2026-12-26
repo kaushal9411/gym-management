@@ -426,6 +426,9 @@ class _MemberFormScreenState extends State<MemberFormScreen> {
           startDate: _planStart,
           targetWeight:
               _orNull(_targetWeight.text) == null ? null : _num(_targetWeight),
+          // The server bills the joining + registration fees with the membership and
+          // takes this discount off, so the dues match the total shown here.
+          discount: _num(_discount) > 0 ? _num(_discount) : null,
         );
         membershipId = updated.membershipHistory.isNotEmpty
             ? updated.membershipHistory.first.id
@@ -450,7 +453,9 @@ class _MemberFormScreenState extends State<MemberFormScreen> {
         await getIt<FinanceRepository>().recordPayment(
           memberId: member.id,
           membershipId: membershipId,
-          amount: full ? base : typed,
+          // A partial payment records exactly the cash received: the discount is a
+          // line on it (amount = cash + discount), so its final amount stays the cash.
+          amount: full ? base : typed + _num(_discount),
           discount:
               full ? (plan.discountAmount + _num(_discount)) : _num(_discount),
           tax: full ? plan.taxAmount : null,
