@@ -17,7 +17,14 @@ import { cn } from '@/lib/utils';
 import { MEMBER_PORTAL_ROUTES } from '@/features/member-portal/constants';
 import { useMemberAuth, useMemberLogin } from '@/features/member-portal/hooks/use-member-auth';
 import { TenantLogo } from '@/features/tenant/components/tenant-logo';
-import { continueToGym, discoverGyms, PlatformLoginError, requestPasswordResetAnywhere, type DiscoveredGym } from '@/features/tenant/platform-login';
+import {
+  continueToGym,
+  discoverGyms,
+  PlatformLoginError,
+  requestPasswordResetAnywhere,
+  requestPhoneOtpAnywhere,
+  type DiscoveredGym,
+} from '@/features/tenant/platform-login';
 import { buildPlatformLoginUrl } from '@/features/tenant/subdomain-urls';
 import { useTenant } from '@/features/tenant/tenant-provider';
 import { useAppSelector } from '@/store/hooks';
@@ -114,6 +121,7 @@ export function LoginForm() {
 
   // Bare/platform host only (no gym in the address): the gym is discovered from the credentials, not asked for first.
   const isPlatform = tenant.id === 'platform';
+  const [platformPhonePending, setPlatformPhonePending] = React.useState(false);
   const [platformPending, setPlatformPending] = React.useState(false);
   // Set only when the credentials belong to more than one gym — the visitor then picks which.
   const [platformGyms, setPlatformGyms] = React.useState<DiscoveredGym[] | null>(null);
@@ -276,10 +284,23 @@ export function LoginForm() {
     setForgotSent(false);
   }
 
-  const onSubmitPhone = phoneForm.handleSubmit((values) => {
+  const onSubmitPhone = phoneForm.handleSubmit(async (values) => {
     setInlineError(null);
+    const next = `${AUTH_ROUTES.verifyPhoneOtp}?phone=${encodeURIComponent(values.phone)}`;
+    // Bare host: no gym yet, so the gym-free endpoint sends a code from every gym this number belongs to.
+    if (isPlatform) {
+      setPlatformPhonePending(true);
+      try {
+        await requestPhoneOtpAnywhere(values.phone);
+        router.push(next);
+      } catch (error) {
+        setPlatformPhonePending(false);
+        setInlineError({ locked: false, message: error instanceof PlatformLoginError ? error.message : 'Something went wrong. Please try again.' });
+      }
+      return;
+    }
     requestPhoneOtp.mutate(values.phone, {
-      onSuccess: () => router.push(`${AUTH_ROUTES.verifyPhoneOtp}?phone=${encodeURIComponent(values.phone)}`),
+      onSuccess: () => router.push(next),
       onError: (error) => setInlineError({ locked: false, message: toAuthError(error).message }),
     });
   });
@@ -291,7 +312,7 @@ export function LoginForm() {
   }, [authenticatedUser, isMemberAuthenticated, isMemberBootstrapping, router]);
 
   const isSubmitting = login.isPending || memberLogin.isPending || platformPending;
-  const isSendingPhoneOtp = requestPhoneOtp.isPending;
+  const isSendingPhoneOtp = requestPhoneOtp.isPending || platformPhonePending;
   const identifierValue = form.watch('identifier');
   const passwordValue = form.watch('password');
   const phoneValue = phoneForm.watch('phone');
@@ -656,14 +677,11 @@ export function LoginForm() {
                   </form>
                   )}
 
-                  {/* Phone sign-in needs a gym first, so it stays hidden on the bare host. */}
-                  {!isPlatform ? (
-                    <p className="mt-5 text-center text-sm">
-                      <button type="button" onClick={toggleMode} className={LINK_BUTTON_CLASS}>
-                        {mode === 'phone' ? 'Use email / member ID instead' : 'Use phone number instead'}
-                      </button>
-                    </p>
-                  ) : null}
+                  <p className="mt-5 text-center text-sm">
+                    <button type="button" onClick={toggleMode} className={LINK_BUTTON_CLASS}>
+                      {mode === 'phone' ? 'Use email / member ID instead' : 'Use phone number instead'}
+                    </button>
+                  </p>
                 </>
               )}
             </motion.div>

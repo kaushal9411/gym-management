@@ -5,7 +5,8 @@ import { buildTenantLoginUrl, buildTenantUrl } from './subdomain-urls';
  * an email / Member ID + password; `discoverGyms` finds which gym(s) those
  * credentials belong to (`POST /public/auth/discover-gyms`), and
  * `continueToGym` takes them into the chosen gym's own subdomain.
- * `requestPasswordResetAnywhere` is the gym-less "Forgot password?" counterpart.
+ * `requestPasswordResetAnywhere` is the gym-less "Forgot password?" counterpart, and
+ * `requestPhoneOtpAnywhere` / `verifyPhoneOtpAnywhere` the gym-less phone-number login.
  */
 export interface DiscoveredGym {
   slug: string;
@@ -113,4 +114,39 @@ export async function continueToGym(input: {
     exp: data.accessTokenExpiresAt,
   }).toString();
   return `${buildTenantUrl(input.slug, '/onboarding-complete')}#${fragment}`;
+}
+
+/**
+ * Phone-number login without a gym (`POST /public/auth/phone-login/request-otp`, no tenant header).
+ * `actorType: 'any'` — a number can't say if it is staff or a member, so the server sends a code from every
+ * gym (staff and member side) it belongs to. Always a generic 200; throws only for rate limit / validation / network.
+ */
+export async function requestPhoneOtpAnywhere(phone: string): Promise<void> {
+  await postJson<unknown>('/public/auth/phone-login/request-otp', { phone: phone.trim(), actorType: 'any' });
+}
+
+type PhoneVerifyResult = { tenantSlug: string } & (
+  | ({ actorType: 'member' } & StaffTokens)
+  | ({ actorType: 'staff' } & StaffTokens)
+  | { actorType: 'staff'; challenge: 'otp_required'; email: string; purpose: 'login' | '2fa' }
+  | { actorType: 'staff'; challenge: 'mfa_setup_required'; email: string; setupToken: string }
+);
+
+/**
+ * Checks the code (`POST /public/auth/phone-login/verify-otp`). The gym whose code it is signs the person in,
+ * so one number in several gyms still lands in exactly one. Returns the URL to open on that gym's subdomain:
+ * the same fragment handoff as `continueToGym` (`who=member` tells the page to open a member session), or,
+ * when staff still need 2FA / MFA setup, that gym's own challenge page. A wrong code throws a `PlatformLoginError`.
+ */
+export async function verifyPhoneOtpAnywhere(phone: string, code: string): Promise<string> {
+  const data = await postJson<PhoneVerifyResult>('/public/auth/phone-login/verify-otp', { phone: phone.trim(), code, actorType: 'any' });
+  if ('challenge' in data) {
+    if (data.challenge === 'mfa_setup_required') {
+      return `${buildTenantUrl(data.tenantSlug, '/mfa-setup')}?email=${encodeURIComponent(data.email)}&setupToken=${encodeURIComponent(data.setupToken)}`;
+    }
+    return `${buildTenantUrl(data.tenantSlug, '/two-factor')}?email=${encodeURIComponent(data.email)}&flow=${data.purpose}`;
+  }
+  const fragment = new URLSearchParams({ at: data.accessToken, rt: data.refreshToken, exp: data.accessTokenExpiresAt });
+  if (data.actorType === 'member') fragment.set('who', 'member');
+  return `${buildTenantUrl(data.tenantSlug, '/onboarding-complete')}#${fragment.toString()}`;
 }

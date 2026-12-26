@@ -10,6 +10,9 @@ import { POST_LOGIN_REDIRECT } from '@/features/auth/constants';
 import { authService } from '@/features/auth/services/auth.service';
 import { sessionEstablished, signedOut, tokensRefreshed } from '@/features/auth/store/auth-slice';
 import { AuthServiceError } from '@/features/auth/types';
+import { MEMBER_PORTAL_ROUTES } from '@/features/member-portal/constants';
+import { memberPortalService } from '@/features/member-portal/services/member-portal.service';
+import { memberSessionEstablished, memberSignedOut, memberTokensRefreshed } from '@/features/member-portal/store/member-auth-slice';
 import { TenantLogo } from '@/features/tenant/components/tenant-logo';
 import { useTenant } from '@/features/tenant/tenant-provider';
 import { cn } from '@/lib/utils';
@@ -61,6 +64,8 @@ export function OnboardingHandoff() {
     const accessToken = params.get('at');
     const refreshToken = params.get('rt');
     const accessTokenExpiresAt = params.get('exp');
+    // `who=member`: the bare-host phone login signed a member in — open a member-portal session instead of a staff one.
+    const isMember = params.get('who') === 'member';
 
     // Scrub immediately — regardless of outcome, tokens must not sit in the URL.
     window.history.replaceState(null, '', window.location.pathname);
@@ -68,6 +73,25 @@ export function OnboardingHandoff() {
     if (!accessToken || !refreshToken || !accessTokenExpiresAt) {
       setError('This setup link is invalid or has expired. Please sign in with your new account.');
       setPhase('error');
+      return;
+    }
+
+    if (isMember) {
+      const tokens = { accessToken, refreshToken, accessTokenExpiresAt };
+      dispatch(memberTokensRefreshed(tokens));
+      setPhase('load');
+      memberPortalService
+        .getProfile()
+        .then(({ id, memberId, name, email }) => {
+          dispatch(memberSessionEstablished({ member: { id, memberId, name, email }, tokens }));
+          setPhase('open');
+          window.setTimeout(() => router.replace(MEMBER_PORTAL_ROUTES.dashboard), reduce ? 0 : OPEN_BEAT_MS);
+        })
+        .catch(() => {
+          dispatch(memberSignedOut());
+          setError('Could not complete sign-in. Please log in manually.');
+          setPhase('error');
+        });
       return;
     }
 

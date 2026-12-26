@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Dumbbell, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { LoadingButton } from '@/components/ui/loading-button';
 import { MEMBER_PORTAL_ROUTES } from '@/features/member-portal/constants';
 import { TenantLogo } from '@/features/tenant/components/tenant-logo';
+import { PlatformLoginError, requestPhoneOtpAnywhere, verifyPhoneOtpAnywhere } from '@/features/tenant/platform-login';
 import { useTenant } from '@/features/tenant/tenant-provider';
 import { AUTH_ROUTES, OTP_LENGTH, OTP_RESEND_COOLDOWN_SECONDS, POST_LOGIN_REDIRECT } from '../../constants';
 import { toAuthError, useResendPhoneOtp, useVerifyPhoneOtp } from '../../hooks/use-auth';
@@ -45,6 +47,11 @@ const DARK_OTP_BOX_CLASS = 'border-white/15 bg-white/4 text-white focus-visible:
  * `(auth)` split-screen layout) — same `LoginHero`, glass card and
  * gradient-ripple button, so the phone-login flow reads as one continuous
  * experience rather than handing off to a differently-themed page.
+ *
+ * On the bare/platform host (no gym in the address) it uses the gym-free
+ * `/public/auth/phone-login/*` endpoints instead and, once the code checks
+ * out, opens the matching gym's subdomain already signed in (see
+ * `verifyPhoneOtpAnywhere`). No session is stored on the bare host itself.
  */
 export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
   const router = useRouter();
@@ -52,6 +59,10 @@ export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
   const verifyOtp = useVerifyPhoneOtp();
   const resendOtp = useResendPhoneOtp();
   const countdown = useCountdown(OTP_RESEND_COOLDOWN_SECONDS);
+  const isPlatform = tenant.id === 'platform';
+  // Bare host only — plain mutations, no auth-store dispatch: the session is opened on the gym's own subdomain.
+  const verifyAnywhere = useMutation({ mutationFn: ({ code }: { code: string }) => verifyPhoneOtpAnywhere(phone, code) });
+  const resendAnywhere = useMutation({ mutationFn: () => requestPhoneOtpAnywhere(phone) });
 
   const [code, setCode] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
@@ -59,8 +70,15 @@ export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
   const [ripples, setRipples] = React.useState<{ id: number; x: number; y: number }[]>([]);
   const rippleId = React.useRef(0);
 
-  const isPending = verifyOtp.isPending;
-  const isResending = resendOtp.isPending;
+  // A successful bare-host verify keeps the spinner until the browser leaves for the gym's subdomain.
+  const isPending = verifyOtp.isPending || verifyAnywhere.isPending || verifyAnywhere.isSuccess;
+  const isResending = resendOtp.isPending || resendAnywhere.isPending;
+
+  function showError(err: unknown) {
+    setError(err instanceof PlatformLoginError ? err.message : toAuthError(err).message);
+    setCode('');
+    setShake((s) => s + 1);
+  }
 
   // Guard: this screen requires a pending challenge context.
   React.useEffect(() => {
@@ -74,6 +92,17 @@ export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
       return;
     }
     setError(null);
+
+    if (isPlatform) {
+      verifyAnywhere.mutate(
+        { code: parsed.data },
+        {
+          onSuccess: (url) => window.location.assign(url),
+          onError: showError,
+        },
+      );
+      return;
+    }
 
     verifyOtp.mutate(
       { phone, code: parsed.data },
@@ -91,25 +120,23 @@ export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
           toast.success(`Welcome back, ${name.split(' ')[0]}!`);
           router.push(result.kind === 'member' ? MEMBER_PORTAL_ROUTES.dashboard : POST_LOGIN_REDIRECT);
         },
-        onError: (err) => {
-          setError(toAuthError(err).message);
-          setCode('');
-          setShake((s) => s + 1);
-        },
+        onError: showError,
       },
     );
   };
 
   const handleResend = () => {
-    resendOtp.mutate(phone, {
+    const callbacks = {
       onSuccess: () => {
         toast.success(`If ${maskPhone(phone)} is registered, a new code is on its way.`);
         countdown.restart(OTP_RESEND_COOLDOWN_SECONDS);
         setCode('');
         setError(null);
       },
-      onError: (err) => setError(toAuthError(err).message),
-    });
+      onError: (err: unknown) => setError(err instanceof PlatformLoginError ? err.message : toAuthError(err).message),
+    };
+    if (isPlatform) resendAnywhere.mutate(undefined, callbacks);
+    else resendOtp.mutate(phone, callbacks);
   };
 
   function spawnRipple(e: React.MouseEvent<HTMLButtonElement>) {
@@ -118,8 +145,6 @@ export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
     setRipples((r) => [...r, { id, x: e.clientX - rect.left, y: e.clientY - rect.top }]);
     window.setTimeout(() => setRipples((r) => r.filter((rp) => rp.id !== id)), 650);
   }
-
-  const isPlatform = tenant.id === 'platform';
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden">
@@ -179,7 +204,7 @@ export function PhoneOtpForm({ phone }: PhoneOtpFormProps) {
               <div className="mb-6 space-y-1 text-center">
                 <h1 className="text-2xl font-bold tracking-tight text-white">Enter the verification code</h1>
                 <p className="text-sm text-white/50">
-                  If {maskPhone(phone)} is registered with this gym and has portal access, a {OTP_LENGTH}-digit code is on its way by WhatsApp, SMS or email. It expires in 5 minutes.
+                  If {maskPhone(phone)} is registered with {isPlatform ? 'a gym' : 'this gym'} and has portal access, a {OTP_LENGTH}-digit code is on its way by WhatsApp, SMS or email. It expires in 5 minutes.
                 </p>
               </div>
 
