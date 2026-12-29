@@ -88,7 +88,10 @@ describe('Authentication flow (integration)', () => {
     expect(refreshed.status).toBe(200);
     expect(refreshed.body.data.accessToken).not.toBe(accessToken);
 
-    // The rotated-away token must now be rejected (reuse detection).
+    // Once its replacement has been used, the rotated-away token is reuse and is rejected.
+    // (A retry BEFORE the replacement is used, within 30 s, is allowed — see refresh-grace.util.ts.)
+    const next = await withTenant(request(app).post('/api/v1/auth/refresh')).send({ refreshToken: refreshed.body.data.refreshToken });
+    expect(next.status).toBe(200);
     const reused = await withTenant(request(app).post('/api/v1/auth/refresh')).send({ refreshToken });
     expect(reused.status).toBe(401);
   });

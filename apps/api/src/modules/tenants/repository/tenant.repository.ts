@@ -59,6 +59,7 @@ function toRecord(tenant: TenantWithRelations): ResolvedTenantRecord {
           branding: tenant.settings.branding as Record<string, unknown>,
           timezone: tenant.settings.timezone,
           currency: tenant.settings.currency,
+          currencySymbol: tenant.settings.currencySymbol,
           locale: tenant.settings.locale,
           emailFromName: tenant.settings.emailFromName,
           emailFromAddress: tenant.settings.emailFromAddress,

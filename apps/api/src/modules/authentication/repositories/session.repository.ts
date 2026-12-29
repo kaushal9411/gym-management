@@ -137,10 +137,22 @@ export class SessionRepository implements ISessionRepository {
 }
 
 function toSessionWithToken(
-  token: { id: string; tokenHash: string; family: string; expiresAt: Date; revokedAt: Date | null; userId: string; tenantId: string },
+  token: {
+    id: string;
+    tokenHash: string;
+    family: string;
+    expiresAt: Date;
+    revokedAt: Date | null;
+    userId: string;
+    tenantId: string;
+    replacedByTokenHash?: string | null;
+    userAgent?: string | null;
+  },
   sessionId: string,
 ): SessionWithToken {
   return {
+    replacedByTokenHash: token.replacedByTokenHash ?? null,
+    userAgent: token.userAgent ?? null,
     sessionId,
     refreshTokenId: token.id,
     tokenHash: token.tokenHash,

@@ -14,6 +14,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radii.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/membership_dates.dart';
 import '../../../models/gym_member.dart';
 import '../../../models/member_stats.dart';
 import '../../../models/staff_member.dart';
@@ -732,13 +733,12 @@ class _KpiMembersSheetState extends State<_KpiMembersSheet> {
             )
             .toList();
       case 'Expiring in 30 days':
-        final limit = now.add(const Duration(days: 30));
         return all
             .where(
               (m) =>
                   m.currentMembership != null &&
-                  !m.currentMembership!.endDate.isBefore(now) &&
-                  !m.currentMembership!.endDate.isAfter(limit),
+                  membershipDaysLeft(m.currentMembership!.endDate) >= 0 &&
+                  membershipDaysLeft(m.currentMembership!.endDate) <= 30,
             )
             .toList()
           ..sort(
@@ -2079,9 +2079,11 @@ class _MemberCardState extends State<_MemberCard> {
             .clamp(1, 100000);
     final daysLeft = membership == null
         ? 0
-        : membership.endDate.difference(DateTime.now()).inDays.clamp(0, 100000);
-    final expired =
-        membership != null && membership.endDate.isBefore(DateTime.now());
+        // Days left counting today; the plan runs through its whole last day.
+        : membershipValid(membership.endDate)
+            ? membershipDaysLeft(membership.endDate) + 1
+            : 0;
+    final expired = membership != null && !membershipValid(membership.endDate);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),

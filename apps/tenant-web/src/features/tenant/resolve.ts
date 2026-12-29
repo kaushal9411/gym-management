@@ -12,6 +12,7 @@ interface TenantResolveApiResponse {
     branding: Tenant['branding'];
     timezone: string;
     currency: string;
+    currencySymbol?: string;
     locale: string;
     subscription: Tenant['subscription'];
     featureFlags: string[];
@@ -86,6 +87,7 @@ export async function resolveTenant(slug: string | null | undefined): Promise<Te
           branding: body.data.branding,
           timezone: body.data.timezone,
           currency: body.data.currency,
+          currencySymbol: body.data.currencySymbol,
           locale: body.data.locale,
           subscription: body.data.subscription,
           featureFlags: body.data.featureFlags,

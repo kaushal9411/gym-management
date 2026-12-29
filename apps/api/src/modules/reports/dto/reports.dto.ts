@@ -89,8 +89,15 @@ export interface RevenueReportRow {
   date: string;
   /** Branch name, or "Gym-wide" for income recorded without a branch. */
   branch: string;
-  /** Payment method for payment rows; the income category for manual income. */
+  /**
+   * Display source, kept for older app versions and the web Source column: the payment method for
+   * payment rows, the income category for manual income. New clients read paymentMethod + category.
+   */
   method: string;
+  /** The real payment method (CASH, UPI, ...); null for manual income. */
+  paymentMethod: string | null;
+  /** The income category (MEMBERSHIP_FEE, PERSONAL_TRAINING, PRODUCT_SALES, OTHER). */
+  category: string;
   /** What the gym kept: gross − refunded. This is what the totals add up. */
   amount: string;
   gross: string;

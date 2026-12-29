@@ -16,6 +16,7 @@ import { formatRelativeTime } from '@/lib/format-relative-time';
 import { toMemberError, useRenewMembership } from '../../hooks/use-members';
 import type { MemberListItem } from '../../types';
 import { type Accent, ProgressBar, accentVar, formatMoney, tint } from '../detail/detail-ui';
+import { membershipDaysLeftInclusive } from '@/lib/business-time';
 
 export type MemberCardAction = 'activate' | 'deactivate' | 'restore' | 'delete';
 
@@ -57,7 +58,7 @@ export function MemberCard({ member: m, index, variant, selected, onToggleSelect
   const start = cm ? new Date(cm.startDate).getTime() : 0;
   const end = cm ? new Date(cm.endDate).getTime() : 0;
   const total = cm ? Math.max(1, Math.ceil((end - start) / 86_400_000)) : 0;
-  const daysLeft = cm ? Math.max(0, Math.ceil((end - Date.now()) / 86_400_000)) : 0;
+  const daysLeft = cm ? membershipDaysLeftInclusive(cm.endDate) : 0;
   const pending = cm?.status === 'PENDING';
   const barAccent: Accent = !cm || daysLeft === 0 ? 'destructive' : daysLeft <= 7 ? 'warning' : tone.accent;
 

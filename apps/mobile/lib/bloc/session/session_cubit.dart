@@ -73,7 +73,6 @@ class SessionCubit extends Cubit<SessionState> {
             emit(
               SessionAuthenticatedStaff(await userFuture, await tenantFuture),
             );
-            unawaited(AppCurrency.refresh());
             unawaited(_pushNotificationService.registerForSession(actorType));
             return;
           case ActorType.member:
@@ -108,7 +107,6 @@ class SessionCubit extends Cubit<SessionState> {
 
   void staffSignedIn(UserProfile user, TenantBranding tenant) {
     emit(SessionAuthenticatedStaff(user, tenant));
-    unawaited(AppCurrency.refresh());
     unawaited(_pushNotificationService.registerForSession(ActorType.staff));
   }
 

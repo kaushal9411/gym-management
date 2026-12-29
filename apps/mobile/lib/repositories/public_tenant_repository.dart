@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../core/network/api_exception.dart';
 import '../core/network/maintenance_event_bus.dart';
+import '../core/utils/app_currency.dart';
 import '../core/storage/secure_storage.dart';
 import '../models/member_auth_success.dart';
 import '../models/phone_login_result.dart';
@@ -59,6 +60,7 @@ class PublicTenantRepository {
         response.data!['data'] as Map<String, dynamic>,
       );
       await _storage.saveTenantSlug(branding.slug);
+      AppCurrency.applyTenant(branding);
       if (branding.maintenanceMode) {
         _maintenanceBus?.notify(
           MaintenanceSignal(

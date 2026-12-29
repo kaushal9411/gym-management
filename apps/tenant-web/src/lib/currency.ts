@@ -1,15 +1,30 @@
 'use client';
 
-import { useBusinessSettings } from '@/features/gym-settings/hooks/use-gym-settings';
+import { useQuery } from '@tanstack/react-query';
+
+import { gymSettingsService } from '@/features/gym-settings/services/gym-settings.service';
+import type { BusinessSettings } from '@/features/gym-settings/types';
+import { useTenant } from '@/features/tenant/tenant-provider';
 
 /**
  * The gym's own configured currency symbol (Settings → Regional & Display →
- * `BusinessSettings.currencySymbol`) — NOT the platform's own SaaS-billing
- * currency (see `features/billing/`, a separate concern). Defaults to ₹
- * while the settings query is still loading, same convention the backend's
- * invoice renderers already use (see BACKEND-GUIDE.md's currency-symbol fix).
+ * `TenantSettings.currencySymbol`) — NOT the platform's own SaaS-billing
+ * currency (see `features/billing/`, a separate concern).
+ *
+ * Read from the public tenant resolve (`tenant.currencySymbol`), which every
+ * role has, so receptionists and trainers no longer hit the settings
+ * endpoint they are not allowed to read (it used to 403 and fall back to ₹).
+ * The business-settings query is only *watched* here, never fetched
+ * (`enabled: false`): when an owner saves a new symbol on the settings page,
+ * that page's refetch updates it everywhere straight away, before the next
+ * full page load picks up the new tenant resolve. ₹ is the last fallback.
  */
 export function useCurrencySymbol(): string {
-  const { data } = useBusinessSettings();
-  return data?.currencySymbol ?? '₹';
+  const tenant = useTenant();
+  const { data } = useQuery<BusinessSettings>({
+    queryKey: ['gym-settings', 'business'],
+    queryFn: () => gymSettingsService.getBusinessSettings(),
+    enabled: false,
+  });
+  return data?.currencySymbol ?? tenant.currencySymbol ?? '₹';
 }

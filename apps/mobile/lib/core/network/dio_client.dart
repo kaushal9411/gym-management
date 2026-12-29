@@ -41,12 +41,18 @@ class DioClient {
   final MaintenanceEventBus? _maintenanceBus;
   final ModuleEventBus? _moduleBus;
 
-  Completer<bool>? _refreshInFlight;
+  Completer<_RefreshResult>? _refreshInFlight;
 
-  /// Set when the last refresh attempt failed only because the server was in
-  /// maintenance (503 MAINTENANCE): the refresh token is still good, so that
-  /// failure must never be treated as a dead session.
-  bool _refreshBlockedByMaintenance = false;
+  /// Waits between refresh attempts when the server could not answer
+  /// (network error, timeout, 429, 5xx). Three tries in about 10 s, which
+  /// stays inside the API's 30 s retry grace window. Tests set it to zero.
+  List<Duration> refreshRetryDelays = const [
+    Duration(seconds: 1),
+    Duration(seconds: 3),
+  ];
+
+  /// Longest wait honoured from a 429's Retry-After header.
+  static const _maxRetryAfter = Duration(seconds: 10);
 
   Future<void> _onRequest(
     RequestOptions options,
@@ -107,10 +113,14 @@ class DioClient {
       return;
     }
 
-    final refreshed = await _refreshSession();
-    if (!refreshed) {
-      // Tokens stay intact when the refresh was only blocked by maintenance.
-      if (!_refreshBlockedByMaintenance) _authEventBus.notifyForcedLogout();
+    final result = await _refreshSession();
+    if (result != _RefreshResult.ok) {
+      // Only a real "no" from the server ends the session. When the server
+      // could not answer (offline, timeout, 429, 5xx, maintenance) the saved
+      // tokens stay, this request fails, and the next request tries again.
+      if (result == _RefreshResult.rejected) {
+        _authEventBus.notifyForcedLogout();
+      }
       handler.next(err);
       return;
     }
@@ -131,56 +141,88 @@ class DioClient {
 
   /// De-duplicated — if several requests 401 at once, only one refresh call
   /// is made and the rest await its result.
-  Future<bool> _refreshSession() async {
-    if (_refreshInFlight != null) return _refreshInFlight!.future;
+  Future<_RefreshResult> _refreshSession() {
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight.future;
 
-    final completer = Completer<bool>();
+    final completer = Completer<_RefreshResult>();
     _refreshInFlight = completer;
-    _refreshBlockedByMaintenance = false;
-    try {
-      final actorType = await _storage.readActorType();
-      final refreshToken = await _storage.readRefreshToken();
-      if (actorType == null || refreshToken == null) {
-        completer.complete(false);
-        return completer.future;
-      }
-
-      final path = actorType == ActorType.staff
-          ? '/auth/refresh'
-          : '/member/auth/refresh';
-      final slug = await _storage.readTenantSlug();
-      final response = await dio.post<Map<String, dynamic>>(
-        path,
-        data: {'refreshToken': refreshToken},
-        options: Options(headers: {if (slug != null) 'X-Tenant-Slug': slug}),
-      );
-      final data = response.data?['data'] as Map<String, dynamic>?;
-      final newAccessToken = data?['accessToken'] as String?;
-      final newRefreshToken = data?['refreshToken'] as String?;
-      if (newAccessToken == null) {
-        completer.complete(false);
-        return completer.future;
-      }
-      await _storage.saveAccessToken(newAccessToken);
-      if (newRefreshToken != null) {
-        await _storage.saveSession(
-          actorType: actorType,
-          accessToken: newAccessToken,
-          refreshToken: newRefreshToken,
-        );
-      }
-      completer.complete(true);
-    } catch (e) {
-      if (e is DioException && e.response?.statusCode == 503) {
-        _refreshBlockedByMaintenance = ApiException.fromResponseData(
-          e.response?.data,
-          503,
-        ).isMaintenance;
-      }
-      completer.complete(false);
-    } finally {
-      _refreshInFlight = null;
-    }
+    _runRefresh()
+        .then(
+          completer.complete,
+          onError: (Object _) => completer.complete(_RefreshResult.unavailable),
+        )
+        .whenComplete(() => _refreshInFlight = null);
     return completer.future;
   }
+
+  Future<_RefreshResult> _runRefresh() async {
+    final actorType = await _storage.readActorType();
+    final refreshToken = await _storage.readRefreshToken();
+    if (actorType == null || refreshToken == null) {
+      return _RefreshResult.rejected;
+    }
+    final path =
+        actorType == ActorType.staff ? '/auth/refresh' : '/member/auth/refresh';
+    final slug = await _storage.readTenantSlug();
+
+    for (var attempt = 0;; attempt++) {
+      Duration? retryAfter;
+      try {
+        final response = await dio.post<Map<String, dynamic>>(
+          path,
+          data: {'refreshToken': refreshToken},
+          options: Options(
+            headers: {if (slug != null) 'X-Tenant-Slug': slug},
+            // Shorter than the app default so every retry still lands
+            // inside the API's 30 s grace window.
+            sendTimeout: const Duration(seconds: 10),
+            receiveTimeout: const Duration(seconds: 10),
+          ),
+        );
+        final data = response.data?['data'] as Map<String, dynamic>?;
+        final newAccessToken = data?['accessToken'] as String?;
+        final newRefreshToken = data?['refreshToken'] as String?;
+        if (newAccessToken == null) return _RefreshResult.unavailable;
+        await _storage.saveAccessToken(newAccessToken);
+        if (newRefreshToken != null) {
+          await _storage.saveSession(
+            actorType: actorType,
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+          );
+        }
+        return _RefreshResult.ok;
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        if (status != null && status >= 400 && status < 500 && status != 429) {
+          return _RefreshResult.rejected;
+        }
+        // Maintenance answers the same until it is switched off: no point
+        // retrying now, and the session is still good.
+        if (status == 503 &&
+            ApiException.fromResponseData(e.response?.data, 503)
+                .isMaintenance) {
+          return _RefreshResult.unavailable;
+        }
+        if (status == 429) retryAfter = _parseRetryAfter(e.response);
+      }
+      if (attempt >= refreshRetryDelays.length) {
+        return _RefreshResult.unavailable;
+      }
+      await Future<void>.delayed(retryAfter ?? refreshRetryDelays[attempt]);
+    }
+  }
+
+  Duration? _parseRetryAfter(Response<dynamic>? response) {
+    final raw = response?.headers.value('retry-after');
+    final seconds = raw == null ? null : int.tryParse(raw.trim());
+    if (seconds == null || seconds < 0) return null;
+    final wait = Duration(seconds: seconds);
+    return wait > _maxRetryAfter ? _maxRetryAfter : wait;
+  }
 }
+
+/// How a refresh ended: [ok] new tokens saved; [rejected] the server said no
+/// (sign out); [unavailable] the server could not answer (keep the session).
+enum _RefreshResult { ok, rejected, unavailable }

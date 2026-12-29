@@ -1,4 +1,4 @@
-import { BUSINESS_TIMEZONE } from '../../../core/utils/business-time';
+import { BUSINESS_TIMEZONE, businessDay } from '../../../core/utils/business-time';
 import { getTenantScopedClient } from '../../../infrastructure/database/tenant-scoped-client';
 import { getEnabledModules, type FlagModuleKey } from '../../tenants/utils/module-enabled.util';
 
@@ -37,10 +37,11 @@ const SECTIONS: ContextSection[] = [
   {
     permission: 'memberships:view',
     build: async (db) => {
-      const windowEnd = new Date(Date.now() + 7 * DAY_MS);
+      const today = businessDay();
+      const windowEnd = new Date(today.getTime() + 7 * DAY_MS);
       const [active, expiringSoon] = await Promise.all([
         db.membership.count({ where: { status: 'ACTIVE' } }),
-        db.membership.count({ where: { status: 'ACTIVE', endDate: { gte: new Date(), lte: windowEnd } } }),
+        db.membership.count({ where: { status: 'ACTIVE', endDate: { gte: today, lte: windowEnd } } }),
       ]);
       return `Memberships: ${active} active, ${expiringSoon} expiring within 7 days.`;
     },

@@ -10,6 +10,7 @@ import { useCurrencySymbol } from '@/lib/currency';
 import { Accent, CountUp, IconChip, accentVar, tint } from './detail-ui';
 import { toIsoDate } from './date-utils';
 import { useMemberMoney } from './use-member-money';
+import { membershipDaysLeftInclusive } from '@/lib/business-time';
 
 interface Tile {
   key: string;
@@ -50,7 +51,7 @@ export function MemberStatTiles({ data }: { data: MemberDetail }) {
   const { totalPaid, due } = useMemberMoney(data.id, data.outstandingAmount);
 
   const endDate = data.currentMembership ? new Date(data.currentMembership.endDate) : null;
-  const daysLeft = endDate ? Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / 86_400_000)) : 0;
+  const daysLeft = data.currentMembership ? membershipDaysLeftInclusive(data.currentMembership.endDate, now) : 0;
   const lastVisit = overall.data?.items[0]?.checkInTime;
 
   // Visit tiles come from /attendance and the money tiles from /payments: each group disappears with its module.

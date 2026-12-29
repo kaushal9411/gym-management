@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/membership_dates.dart';
 import '../../../models/gym_member.dart';
 import '../../team/presentation/widgets/team_ui.dart';
 import 'attendance_ui.dart';
@@ -14,7 +15,8 @@ String? memberIneligibleReason(GymMember m) {
   if (m.status != 'ACTIVE') return 'Member is not active.';
   final ms = m.currentMembership;
   if (ms == null) return 'Member has no active membership.';
-  if (dayOnly(ms.endDate.toLocal()).isBefore(dayOnly(DateTime.now()))) {
+  // Valid through its whole last day (India), like the server's check-in rule.
+  if (!membershipValid(ms.endDate)) {
     return 'Membership has expired.';
   }
   return null;

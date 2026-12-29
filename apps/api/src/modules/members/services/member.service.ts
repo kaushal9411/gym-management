@@ -48,6 +48,7 @@ import { MembershipPlanRepository } from '../repositories/membership-plan.reposi
 import { MembershipRepository } from '../repositories/membership.repository';
 import { PtSessionLogRepository } from '../repositories/pt-session-log.repository';
 import { addDayDuration } from '../utils/duration.util';
+import { membershipDaysLeft, membershipValidOn } from '../utils/membership-validity.util';
 import { computePlanChangeCredit } from '../utils/plan-change-credit.util';
 import { computeFinalMembershipPrice } from '../utils/plan-pricing.util';
 
@@ -64,8 +65,8 @@ interface RenewablePlan {
 
 /** Shared with `member-portal`'s self-service renewal checkout — a member-initiated renewal must pass the exact same "already expired" rule a staff-initiated one does. */
 export function assertRenewalEligible(current: { endDate: Date }): void {
-  const now = new Date();
-  if (current.endDate > now) {
+  // Still valid through its last day (India) — renewable from the next day, so the new one starts right after it.
+  if (membershipValidOn(current.endDate)) {
     throw new AppError(
       ErrorCode.VALIDATION_ERROR,
       `This membership is still active until ${current.endDate.toISOString().slice(0, 10)} — it can only be renewed once it has expired.`,
@@ -147,7 +148,7 @@ function toListItem(
 function toDetail(member: MemberRow, planUsage: PlanUsageDto | null, outstandingAmount = '0.00', membershipTransfers: MembershipTransferDto[] = []): MemberDetailDto {
   const listItem = toListItem(member, outstandingAmount);
   const activeMembership = member.memberships.find((m) => m.status === 'ACTIVE');
-  const canCheckIn = member.status === 'ACTIVE' && !!activeMembership && new Date(activeMembership.endDate) >= new Date();
+  const canCheckIn = member.status === 'ACTIVE' && !!activeMembership && membershipValidOn(activeMembership.endDate);
   return {
     ...listItem,
     planUsage,
@@ -270,15 +271,16 @@ export class MemberService {
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
     const todayStart = new Date(`${businessDate(now)}T00:00:00.000Z`);
-    const in7 = new Date(now.getTime() + 7 * 86_400_000);
-    const in30 = new Date(now.getTime() + 30 * 86_400_000);
+    // Memberships run through their last India day, so "expiring" windows start at today's business day, not now.
+    const in7 = new Date(todayStart.getTime() + 7 * 86_400_000);
+    const in30 = new Date(todayStart.getTime() + 30 * 86_400_000);
     const fourteenAgo = new Date(now.getTime() - 14 * 86_400_000);
     const OPEN = ['UNPAID', 'PARTIALLY_PAID', 'OVERDUE'] as const;
 
     const [statusRows, newThisMonth, expiring30, dueRows, checkedInToday, planRows, genderRows, sourceRows, joined, expiringWeek, activeMembers] = await Promise.all([
       this.db.member.groupBy({ by: ['status'], where: memberWhere, _count: { _all: true } }),
       this.db.member.count({ where: { ...memberWhere, createdAt: { gte: monthStart } } }),
-      this.db.membership.count({ where: { tenantId: this.tenantId, status: 'ACTIVE', endDate: { gte: now, lte: in30 }, member: memberWhere } }),
+      this.db.membership.count({ where: { tenantId: this.tenantId, status: 'ACTIVE', endDate: { gte: todayStart, lte: in30 }, member: memberWhere } }),
       this.db.memberInvoice.groupBy({
         by: ['memberId'],
         where: { tenantId: this.tenantId, status: { in: [...OPEN] }, member: memberWhere },
@@ -290,7 +292,7 @@ export class MemberService {
       this.db.member.groupBy({ by: ['awarenessSource'], where: memberWhere, _count: { _all: true } }),
       this.db.member.findMany({ where: { ...memberWhere, createdAt: { gte: sixMonthsAgo } }, select: { createdAt: true } }),
       this.db.membership.findMany({
-        where: { tenantId: this.tenantId, status: 'ACTIVE', endDate: { gte: now, lte: in7 }, member: memberWhere },
+        where: { tenantId: this.tenantId, status: 'ACTIVE', endDate: { gte: todayStart, lte: in7 }, member: memberWhere },
         orderBy: { endDate: 'asc' },
         take: 5,
         select: { endDate: true, member: { select: { id: true, memberId: true, firstName: true, lastName: true } } },
@@ -349,7 +351,7 @@ export class MemberService {
         name: name(e.member),
         memberId: e.member.memberId,
         detail: (() => {
-          const days = Math.ceil((e.endDate.getTime() - now.getTime()) / 86_400_000);
+          const days = membershipDaysLeft(e.endDate, now);
           return days <= 0 ? 'Ends today' : days === 1 ? 'Ends tomorrow' : `Ends in ${days} days`;
         })(),
       })),

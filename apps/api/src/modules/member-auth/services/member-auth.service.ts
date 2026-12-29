@@ -10,6 +10,7 @@ import { assertPasswordPolicy, passwordService } from '../../../core/security/pa
 import { generateNumericOtp, generateOpaqueToken, hashToken } from '../../../core/security/token.util';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { AuditLogRepository } from '../../authentication/repositories/audit-log.repository';
+import { isRefreshRetryWithinGrace } from '../../authentication/utils/refresh-grace.util';
 import { decryptMemberContactNullable, hashPhone, phoneHashCandidates } from '../../members/utils/member-pii.util';
 import { MemberCredentialRepository } from '../repositories/member-credential.repository';
 import { MemberOtpRepository } from '../repositories/member-otp.repository';
@@ -167,9 +168,27 @@ export class MemberAuthService {
   }
 
   async refreshTokens(refreshTokenPlain: string, device: DeviceInfo): Promise<Omit<MemberAuthSuccess, 'member'>> {
-    const tokenHash = hashToken(refreshTokenPlain);
-    const existing = await this.sessions.findByTokenHash(tokenHash);
+    let tokenHash = hashToken(refreshTokenPlain);
+    let existing = await this.sessions.findByTokenHash(tokenHash);
     if (!existing) throw new UnauthenticatedError(ErrorCode.TOKEN_INVALID, 'Refresh token is invalid');
+
+    // Retry after a lost response: continue from the still-unused replacement (refresh-grace.util.ts).
+    if (existing.revokedAt && existing.replacedByTokenHash) {
+      const replacement = await this.sessions.findByTokenHash(existing.replacedByTokenHash);
+      if (
+        replacement &&
+        replacement.memberId === existing.memberId &&
+        replacement.tenantId === existing.tenantId &&
+        isRefreshRetryWithinGrace(existing, replacement, device.userAgent)
+      ) {
+        securityLogger.info('Member refresh retry within grace window — continued from the replacement token', {
+          memberId: existing.memberId,
+          family: existing.family,
+        });
+        tokenHash = replacement.tokenHash;
+        existing = replacement;
+      }
+    }
 
     if (existing.revokedAt) {
       await this.sessions.revokeFamily(existing.family);

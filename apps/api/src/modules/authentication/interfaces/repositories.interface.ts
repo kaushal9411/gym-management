@@ -57,6 +57,9 @@ export interface SessionWithToken {
   revokedAt: Date | null;
   userId: string;
   tenantId: string;
+  /** Set when this token was rotated: the hash of the token that replaced it. */
+  replacedByTokenHash?: string | null;
+  userAgent?: string | null;
 }
 
 export interface ISessionRepository {

@@ -1,3 +1,4 @@
+import { businessDay } from '../../../core/utils/business-time';
 import { cache } from '../../../infrastructure/cache/redis';
 import { prisma } from '../../../infrastructure/database/prisma';
 import { getTenantScopedClient } from '../../../infrastructure/database/tenant-scoped-client';
@@ -31,9 +32,10 @@ const INVOICE_RENEWAL_WINDOW_DAYS = 7;
  * instead of a staff click. Gyms with the `payments` module switched off are skipped per tenant (no renewal invoice is created).
  */
 export const invoiceGeneration: JobHandler = async () => {
-  const windowEnd = new Date(Date.now() + INVOICE_RENEWAL_WINDOW_DAYS * DAY_MS);
+  const today = businessDay();
+  const windowEnd = new Date(today.getTime() + INVOICE_RENEWAL_WINDOW_DAYS * DAY_MS);
   const memberships = await prisma.membership.findMany({
-    where: { status: 'ACTIVE', autoRenew: false, endDate: { gte: new Date(), lte: windowEnd } },
+    where: { status: 'ACTIVE', autoRenew: false, endDate: { gte: today, lte: windowEnd } },
     include: { member: true, plan: true },
   });
 

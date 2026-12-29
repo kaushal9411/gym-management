@@ -139,6 +139,8 @@ export class ReportsService {
       date: r.date,
       branch: r.branchName ?? 'Gym-wide',
       method: r.method ?? r.category,
+      paymentMethod: r.method,
+      category: r.category,
       amount: r.net.toFixed(2),
       gross: r.gross.toFixed(2),
       refunded: r.refunded.toFixed(2),

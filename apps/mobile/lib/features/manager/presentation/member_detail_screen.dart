@@ -13,6 +13,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/tenant_features.dart';
+import '../../../core/utils/membership_dates.dart';
 import '../../../core/utils/tenant_features_context.dart';
 import '../../../core/theme/app_radii.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -2078,8 +2079,10 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
     final m = member.currentMembership;
     final daysLeft = m == null
         ? null
-        : m.endDate.difference(now).inDays.clamp(0, 100000) +
-            (m.endDate.isAfter(now) ? 1 : 0);
+        // Days left counting today; the plan runs through its whole last day.
+        : membershipValid(m.endDate)
+            ? membershipDaysLeft(m.endDate) + 1
+            : 0;
     const months = [
       'Jan',
       'Feb',
@@ -2330,7 +2333,9 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
   Widget _buildProgressCard(GymMember member, CurrentMembershipSummary m) {
     final now = DateTime.now();
     final total = m.endDate.difference(m.startDate).inDays.clamp(1, 100000);
-    final left = m.endDate.difference(now).inDays.clamp(0, 100000);
+    final left = membershipValid(m.endDate)
+        ? (membershipDaysLeft(m.endDate) + 1).clamp(0, total)
+        : 0;
     final pending = m.status == 'PENDING' || now.isBefore(m.startDate);
     final ratio = pending ? 1.0 : (left / total).clamp(0.0, 1.0);
     final h = _historyFor(member, m);
@@ -2959,9 +2964,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
               spacing: 8,
               children: [
                 TextButton.icon(
-                  onPressed: _checkingLinks
-                      ? null
-                      : () => _checkLinks(announce: true),
+                  onPressed:
+                      _checkingLinks ? null : () => _checkLinks(announce: true),
                   icon: const Icon(Icons.sync_rounded, size: 16),
                   label: Text(_checkingLinks ? 'Checking…' : 'Check status'),
                 ),
@@ -3178,7 +3182,9 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
     final now = DateTime.now();
     final total = m.endDate.difference(m.startDate).inDays.clamp(1, 100000);
     final elapsed = now.difference(m.startDate).inDays.clamp(0, total);
-    final left = m.endDate.difference(now).inDays.clamp(0, 100000);
+    final left = membershipValid(m.endDate)
+        ? (membershipDaysLeft(m.endDate) + 1).clamp(0, total)
+        : 0;
     final ratio = elapsed / total;
     return Container(
       width: double.infinity,

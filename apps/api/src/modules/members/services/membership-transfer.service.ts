@@ -12,6 +12,7 @@ import type { MembershipTransferDto, MembershipTransferPreviewDto, TransferMembe
 import { MemberRepository, type MemberRow } from '../repositories/member.repository';
 import { MembershipRepository } from '../repositories/membership.repository';
 import { addDayDuration } from '../utils/duration.util';
+import { membershipDaysLeft } from '../utils/membership-validity.util';
 
 const DAY_MS = 86_400_000;
 
@@ -206,10 +207,12 @@ export class MembershipTransferService {
     return member;
   }
 
+  /** Counted in India business days — the membership runs through its whole last day, so it is not "0 days left" from 05:30 IST on its final day. */
   private usage(startDate: Date, endDate: Date, now: Date): { daysUsed: number; daysRemaining: number } {
+    const today = businessDay(now).getTime();
     return {
-      daysUsed: Math.max(0, Math.floor((now.getTime() - startDate.getTime()) / DAY_MS)),
-      daysRemaining: Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / DAY_MS)),
+      daysUsed: Math.max(0, Math.round((today - startDate.getTime()) / DAY_MS)),
+      daysRemaining: Math.max(0, membershipDaysLeft(endDate, now)),
     };
   }
 

@@ -28,6 +28,8 @@ export interface ResolvedTenant {
   };
   timezone: string;
   currency: string;
+  /** The gym's own display symbol (Settings > Regional, e.g. ₹ / $). Public like the rest of this payload, so every role and the member portal read it without the 403-gated settings endpoint. */
+  currencySymbol: string;
   locale: string;
   emailFromName: string | null;
   emailFromAddress: string | null;
@@ -70,6 +72,8 @@ export interface ResolvedTenantRecord {
     branding: Record<string, unknown>;
     timezone: string;
     currency: string;
+    /** Optional so records cached in Redis before this field existed still parse (5-minute TTL). */
+    currencySymbol?: string;
     locale: string;
     emailFromName: string | null;
     emailFromAddress: string | null;

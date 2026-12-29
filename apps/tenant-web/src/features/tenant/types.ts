@@ -45,6 +45,8 @@ export interface Tenant {
   branding: TenantBranding;
   timezone: string;
   currency: string;
+  /** The gym's own display symbol (Settings > Regional). Comes with the public tenant resolve, so every role can read it. */
+  currencySymbol?: string;
   locale: string;
   subscription: TenantSubscriptionSummary | null;
   /** Enabled module keys — the source of truth for the sidebar's feature-flag filtering. */
@@ -71,6 +73,7 @@ export const PLATFORM_TENANT: Tenant = {
   },
   timezone: 'Asia/Kolkata',
   currency: 'INR',
+  currencySymbol: '₹',
   locale: 'en',
   subscription: null,
   featureFlags: [],

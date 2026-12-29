@@ -1,6 +1,6 @@
 import { TenantError } from '../../../core/errors/app-error';
 import { ErrorCode } from '../../../core/errors/error-codes';
-import { BUSINESS_TIMEZONE } from '../../../core/utils/business-time';
+import { BUSINESS_CURRENCY_SYMBOL, BUSINESS_TIMEZONE } from '../../../core/utils/business-time';
 import { cache } from '../../../infrastructure/cache/redis';
 import { prisma } from '../../../infrastructure/database/prisma';
 import { getPlatformMaintenance } from '../../admin-settings/services/platform-maintenance.service';
@@ -109,6 +109,7 @@ function toResolvedTenant(record: ResolvedTenantRecord, platformFlags: Map<strin
     },
     timezone: record.settings?.timezone ?? BUSINESS_TIMEZONE,
     currency: record.settings?.currency ?? 'INR',
+    currencySymbol: record.settings?.currencySymbol ?? BUSINESS_CURRENCY_SYMBOL,
     locale: record.settings?.locale ?? 'en',
     emailFromName: record.settings?.emailFromName ?? null,
     emailFromAddress: record.settings?.emailFromAddress ?? null,

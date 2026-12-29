@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radii.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/app_currency.dart';
+import '../../../core/utils/membership_dates.dart';
 import '../../../models/gym_member.dart';
 import '../../../models/membership_plan.dart';
 import '../../../repositories/member_repository.dart';
@@ -38,7 +39,8 @@ class MemberRenewScreen extends StatelessWidget {
       return _AssignPlanScreen(member: member);
     }
     final membership = member.currentMembership!;
-    final hasExpired = !membership.endDate.isAfter(DateTime.now());
+    // Same rule as the server: renewable once its last (India) day is over.
+    final hasExpired = !membershipValid(membership.endDate);
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(

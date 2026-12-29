@@ -1,3 +1,4 @@
+import { businessDay } from '../../../core/utils/business-time';
 import { prisma } from '../../../infrastructure/database/prisma';
 import { sweepMembershipExpired, sweepMembershipExpiring } from '../../communications/services/automation-sweeps.service';
 import type { JobHandler } from '../types';
@@ -12,7 +13,7 @@ export const membershipRenewalReminder: JobHandler = async () => sweepMembership
 
 /** Read-only audit: counts ACTIVE memberships whose `endDate` has already passed without mutating anything — distinct from `auto-membership-status-update`, which does the actual flip. */
 export const membershipExpiryCheck: JobHandler = async () => {
-  const overdue = await prisma.membership.count({ where: { status: 'ACTIVE', endDate: { lt: new Date() } } });
+  const overdue = await prisma.membership.count({ where: { status: 'ACTIVE', endDate: { lt: businessDay() } } });
   return { overdueActiveMemberships: overdue };
 };
 
@@ -24,7 +25,8 @@ export const membershipExpiryCheck: JobHandler = async () => {
  */
 export const autoMembershipStatusUpdate: JobHandler = async () => {
   const result = await prisma.membership.updateMany({
-    where: { status: 'ACTIVE', endDate: { lt: new Date() } },
+    // DATE column vs India's day: a membership runs through its whole last day and expires at local midnight, not 05:30 IST.
+    where: { status: 'ACTIVE', endDate: { lt: businessDay() } },
     data: { status: 'EXPIRED' },
   });
   return { updated: result.count };
@@ -39,7 +41,7 @@ export const autoMembershipStatusUpdate: JobHandler = async () => {
  */
 export const pendingMembershipActivation: JobHandler = async () => {
   const result = await prisma.membership.updateMany({
-    where: { status: 'PENDING', startDate: { lte: new Date() } },
+    where: { status: 'PENDING', startDate: { lte: businessDay() } },
     data: { status: 'ACTIVE' },
   });
   return { activated: result.count };

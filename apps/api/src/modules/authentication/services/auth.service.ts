@@ -32,6 +32,7 @@ import type {
 } from '../interfaces/repositories.interface';
 import { SystemRole } from '../types/auth.types';
 import type { DeviceInfo, IssuedTokenPair } from '../types/auth.types';
+import { isRefreshRetryWithinGrace } from '../utils/refresh-grace.util';
 
 export interface RegisterGymOwnerInput {
   gymName: string;
@@ -417,10 +418,34 @@ export class AuthService {
   // ── Tokens ───────────────────────────────────────────────────────────
 
   async refreshTokens(refreshTokenPlain: string, device: DeviceInfo): Promise<IssuedTokenPair> {
-    const tokenHash = hashToken(refreshTokenPlain);
-    const existing = await this.deps.sessionRepository.findByTokenHash(tokenHash);
+    let tokenHash = hashToken(refreshTokenPlain);
+    let existing = await this.deps.sessionRepository.findByTokenHash(tokenHash);
 
     if (!existing) throw new UnauthenticatedError(ErrorCode.TOKEN_INVALID, 'Refresh token is invalid');
+
+    // A retry whose first attempt rotated the token but lost the response: continue from the
+    // still-unused replacement instead of treating it as theft (see refresh-grace.util.ts).
+    if (existing.revokedAt && existing.replacedByTokenHash) {
+      const replacement = await this.deps.sessionRepository.findByTokenHash(existing.replacedByTokenHash);
+      if (
+        replacement &&
+        replacement.userId === existing.userId &&
+        replacement.tenantId === existing.tenantId &&
+        isRefreshRetryWithinGrace(
+          { family: existing.family, revokedAt: existing.revokedAt, replacedByTokenHash: existing.replacedByTokenHash, userAgent: existing.userAgent ?? null },
+          { family: replacement.family, revokedAt: replacement.revokedAt, expiresAt: replacement.expiresAt, userAgent: replacement.userAgent ?? null },
+          device.userAgent,
+        )
+      ) {
+        securityLogger.info('Refresh retry within grace window — continued from the replacement token', {
+          tenantId: existing.tenantId,
+          userId: existing.userId,
+          family: existing.family,
+        });
+        tokenHash = replacement.tokenHash;
+        existing = replacement;
+      }
+    }
 
     if (existing.revokedAt) {
       // Reuse of an already-rotated token = theft signal. Nuke the whole family.

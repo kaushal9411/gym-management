@@ -198,6 +198,7 @@ import '../utils/tenant_features.dart';
 import 'app_routes.dart';
 import 'go_router_refresh_stream.dart';
 import 'route_feature_rules.dart';
+import 'route_permission_rules.dart';
 
 /// Paths reachable while signed out — anything else redirects here-or-home
 /// depending on session state.
@@ -238,6 +239,12 @@ GoRouter buildAppRouter(SessionCubit sessionCubit) {
       // stale back-stack entry, flags refreshed while it was open) goes home.
       final tenant = tenantOfSession(session);
       if (tenant != null && routeBlockedByFeatures(path, tenant)) {
+        return AppRoutes.home;
+      }
+      // A staff screen whose permission this user doesn't hold (stale
+      // back-stack entry, push tap, a link from another screen) goes home too.
+      if (session is SessionAuthenticatedStaff &&
+          routeBlockedByPermissions(path, session.user)) {
         return AppRoutes.home;
       }
       return null;

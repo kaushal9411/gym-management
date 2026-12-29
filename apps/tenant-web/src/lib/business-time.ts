@@ -15,3 +15,14 @@ const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: BUSINESS_TIMEZONE
 export function businessDate(instant: Date = new Date()): string {
   return formatter.format(instant);
 }
+
+/**
+ * Days a membership still runs, counting today: 1 on its last day, 0 once it has ended.
+ * A membership is valid through the whole India calendar day of its end date (same rule as
+ * the API's membership-validity.util and mobile's membership_dates.dart).
+ */
+export function membershipDaysLeftInclusive(endDate: string | Date, now: Date = new Date()): number {
+  const end = (typeof endDate === 'string' ? endDate : endDate.toISOString()).slice(0, 10);
+  const diff = Math.round((Date.parse(end) - Date.parse(businessDate(now))) / 86_400_000);
+  return Math.max(0, diff + 1);
+}

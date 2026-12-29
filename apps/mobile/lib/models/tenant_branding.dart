@@ -13,6 +13,8 @@ class TenantBranding extends Equatable {
     this.logoUrl,
     this.maintenanceMessage,
     this.featureFlags = const [],
+    this.currency = 'INR',
+    this.currencySymbol = '₹',
   });
 
   final String slug;
@@ -33,6 +35,14 @@ class TenantBranding extends Equatable {
   /// 403 when tapped.
   final List<String> featureFlags;
 
+  /// The gym's ISO currency code and its own display symbol (Settings >
+  /// Regional) — part of the public resolve, so every staff role and members
+  /// get it without the staff-only `GET /settings/business` (403 for
+  /// receptionist/trainer). Fed into `AppCurrency` by
+  /// `PublicTenantRepository.resolve`.
+  final String currency;
+  final String currencySymbol;
+
   /// Value equality over every field (flags compared order-insensitively), so
   /// `SessionCubit.refreshTenant` can tell a real change from a re-fetch of the
   /// same gym.
@@ -46,6 +56,8 @@ class TenantBranding extends Equatable {
         logoUrl,
         maintenanceMessage,
         ([...featureFlags]..sort()).join(','),
+        currency,
+        currencySymbol,
       ];
 
   /// First two letters of each of the first two words — "Kaushal Fitness
@@ -73,6 +85,8 @@ class TenantBranding extends Equatable {
       logoUrl: branding['logoUrl'] as String?,
       maintenanceMessage: _nonBlank(json['maintenanceMessage']),
       featureFlags: (json['featureFlags'] as List?)?.cast<String>() ?? const [],
+      currency: _nonBlank(json['currency']) ?? 'INR',
+      currencySymbol: _nonBlank(json['currencySymbol']) ?? '₹',
     );
   }
 

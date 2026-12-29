@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../../core/di/service_locator.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../models/income_entry.dart';
 import '../../../models/member_payment.dart' show paymentMethodLabel;
 import '../../../models/report_summary.dart';
 import '../../../models/revenue_report_row.dart';
 import '../../../repositories/reports_repository.dart';
 import '../../../shared/widgets/list_hero.dart';
 import '../../finance/presentation/payments_ui.dart' show PayColors;
+import '../../income/presentation/income_ui.dart'
+    show incomeCategoryColorOf, incomeCategoryIcon, incomeCategoryLabelOf;
 import 'finance/fin_report_parts.dart';
 import 'finance/fin_report_state.dart';
 import 'finance/revenue_branch_panel.dart';
@@ -93,19 +96,36 @@ class _RevenueReportScreenState extends State<RevenueReportScreen>
           ),
       ];
 
+  /// Payment rows show their method; manual income shows its category, the
+  /// same split the web report makes ("Manual income · Other").
+  String _title(RevenueReportRow r) => r.isManual
+      ? incomeCategoryLabelOf(r.category)
+      : paymentMethodLabel(r.paymentMethod!);
+
+  String _source(RevenueReportRow r) =>
+      r.isManual ? 'Manual income · ${_title(r)}' : _title(r);
+
+  Color _color(RevenueReportRow r) => r.isManual
+      ? incomeCategoryColorOf(r.category)
+      : PayColors.method(r.paymentMethod!);
+
+  IconData _icon(RevenueReportRow r) => r.isManual
+      ? incomeCategoryIcon(IncomeCategoryX.fromApi(r.category))
+      : finMethodIcon(r.paymentMethod!);
+
   void _open(RevenueReportRow r) {
-    final color = PayColors.method(r.method);
+    final color = _color(r);
     showFinDetailSheet(
       context,
-      icon: finMethodIcon(r.method),
-      title: paymentMethodLabel(r.method),
+      icon: _icon(r),
+      title: _title(r),
       subtitle: finDate(r.date),
       color: color,
       amount: Formatters.currency(r.amount),
       rows: [
         ('Date', finDate(r.date)),
         ('Branch', r.branch),
-        ('Method', paymentMethodLabel(r.method)),
+        (r.isManual ? 'Source' : 'Method', _source(r)),
         ('Amount', Formatters.currency(r.amount)),
       ],
     );
@@ -168,15 +188,15 @@ class _RevenueReportScreenState extends State<RevenueReportScreen>
       emptyIcon: Icons.payments_outlined,
       itemBuilder: (context, r, i) => FinRowCard(
         index: i,
-        color: PayColors.method(r.method),
-        icon: finMethodIcon(r.method),
-        title: paymentMethodLabel(r.method),
+        color: _color(r),
+        icon: _icon(r),
+        title: _title(r),
         subtitle: finDate(r.date),
         caption: r.branch,
         amount: Formatters.currency(r.amount),
         amountColor: RptColors.green,
         tags: [
-          finTag(paymentMethodLabel(r.method), PayColors.method(r.method)),
+          finTag(r.isManual ? 'Manual income' : _title(r), _color(r)),
           finTag(r.branch, RptColors.sky, icon: Icons.storefront_rounded),
         ],
         onTap: () => _open(r),

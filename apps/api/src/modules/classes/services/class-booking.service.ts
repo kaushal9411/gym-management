@@ -3,6 +3,7 @@ import { ErrorCode } from '../../../core/errors/error-codes';
 import { getTenantScopedClient, type TenantScopedPrisma } from '../../../infrastructure/database/tenant-scoped-client';
 import { getBranchAccess } from '../../authentication/middlewares/branch-access.middleware';
 import { AuditLogRepository } from '../../authentication/repositories/audit-log.repository';
+import { membershipValidOn } from '../../members/utils/membership-validity.util';
 import type { ClassBookingDto } from '../dto/classes.dto';
 import { ClassBookingRepository, type ClassBookingRow } from '../repositories/class-booking.repository';
 import { ClassSessionRepository } from '../repositories/class-session.repository';
@@ -64,7 +65,7 @@ export class ClassBookingService {
     if (member.status === 'FROZEN') throw new ConflictError(ErrorCode.CONFLICT, 'This member is frozen and cannot book classes.');
     if (member.status !== 'ACTIVE') throw new ConflictError(ErrorCode.CONFLICT, 'This member is not active.');
     const activeMembership = member.memberships[0];
-    if (!activeMembership || new Date(activeMembership.endDate) < new Date()) {
+    if (!activeMembership || !membershipValidOn(activeMembership.endDate)) {
       throw new ConflictError(ErrorCode.CONFLICT, 'This member has no active membership.');
     }
 

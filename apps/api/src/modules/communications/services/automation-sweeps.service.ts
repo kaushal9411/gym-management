@@ -1,5 +1,6 @@
 import type { AutomationRuleKey } from '@prisma/client';
 
+import { businessDay } from '../../../core/utils/business-time';
 import { cache } from '../../../infrastructure/cache/redis';
 import { prisma } from '../../../infrastructure/database/prisma';
 import { formatMoney } from '../../../infrastructure/mail/templates/base-layout';
@@ -73,7 +74,7 @@ export async function sweepMembershipExpiring(): Promise<SweepResult> {
   const result = newResult();
   const engines = new EngineCache();
   const enabled = moduleGate('notifications', 'membership-renewal-reminder');
-  const today = utcDayStart(new Date());
+  const today = businessDay(); // India day: a membership runs through its whole last day
   const memberships = await prisma.membership.findMany({
     where: { status: 'ACTIVE', endDate: { gte: today, lte: addDays(today, await globalMaxOffset('MEMBERSHIP_EXPIRING')) } },
     select: { id: true, tenantId: true, memberId: true, endDate: true, plan: { select: { name: true } } },
@@ -116,7 +117,7 @@ export async function sweepMembershipExpired(): Promise<SweepResult> {
   const result = newResult();
   const engines = new EngineCache();
   const enabled = moduleGate('notifications', 'membership-expired-notification');
-  const today = utcDayStart(new Date());
+  const today = businessDay(); // India day: a membership runs through its whole last day
   const window = (await globalMaxOffset('MEMBERSHIP_EXPIRED')) + AFTER_LOOKBACK_DAYS;
   const memberships = await prisma.membership.findMany({
     where: { status: 'EXPIRED', endDate: { gte: addDays(today, -window), lt: today } },
